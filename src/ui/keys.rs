@@ -607,12 +607,14 @@ fn status_viewer_keys(app: &mut App, ctx: &egui::Context) {
         || ctx.input_mut(|input| take_plain(input, Key::Space))
     {
         if viewer.step(&statuses, 1) {
+            app.status_reply_text.clear();
             app.status_viewer = Some(viewer);
         } else {
             app.status_viewer = None;
         }
     } else if ctx.input_mut(|input| take_plain(input, Key::ArrowLeft)) && viewer.step(&statuses, -1)
     {
+        app.status_reply_text.clear();
         app.status_viewer = Some(viewer);
     }
 }

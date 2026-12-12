@@ -10136,6 +10136,59 @@ impl Worker {
                 });
                 self.emit(Event::ChannelJoined { result });
             }
+            Command::JoinSubgroup {
+                community,
+                subgroup,
+            } => {
+                let link = (
+                    self.client.clone(),
+                    Self::jid_of(&community),
+                    Self::jid_of(&subgroup),
+                );
+                let (Some(client), Some(community_jid), Some(subgroup_jid)) = link else {
+                    self.emit(Event::SubgroupJoined {
+                        community,
+                        subgroup,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = match client
+                        .community()
+                        .join_subgroup(community_jid, subgroup_jid)
+                        .await
+                    {
+                        Ok(_) => Ok(()),
+                        Err(whatsapp_rust::CommunityError::MembershipApprovalRequired(_)) => {
+                            Err("An admin must approve your request to join this group.".to_owned())
+                        }
+                        Err(error) => Err(error.to_string()),
+                    };
+                    let _ = commands.send(Command::SubgroupJoined {
+                        community,
+                        subgroup,
+                        result,
+                    });
+                });
+            }
+            Command::SubgroupJoined {
+                community,
+                subgroup,
+                result,
+            } => {
+                let result = result.inspect(|_| {
+                    self.ensure_chat(&subgroup, None);
+                    self.request_group_info(&subgroup, true);
+                    self.emit_chat(&subgroup);
+                });
+                self.emit(Event::SubgroupJoined {
+                    community,
+                    subgroup,
+                    result,
+                });
+            }
             Command::InspectUpdate => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();

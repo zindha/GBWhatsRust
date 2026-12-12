@@ -32,10 +32,12 @@ passed from a fixture or demo run.
 
 ## A. Session, sync and identity
 
-- [ ] App launches from `Start-GBWhatsRust.cmd` to the chat list (no QR screen)
+- [x] App launches from `Start-GBWhatsRust.cmd` to the chat list (no QR screen)
   with the expected account; no repeated reconnect/banner loop.
-- [ ] History sync completes; chat list order, unread counts, names, previews
+  (Passed 2026-12-12, reported at the keyboard.)
+- [x] History sync completes; chat list order, unread counts, names, previews
   and timestamps match the phone for at least three spot-checked chats.
+  (Passed 2026-12-12, reported at the keyboard.)
 - [ ] Opening one unread chat marks it read on desktop and phone; unread
   badge clears in the rail/title.
 - [ ] Window close hides to tray (if enabled) and tray reopen restores the
@@ -119,6 +121,10 @@ passed from a fixture or demo run.
 - [ ] Publish a photo status; check audience/quality on the phone, then
   delete it.
 - [ ] Unviewed-status badge on the rail Status button clears after viewing.
+- [ ] Immersive viewer (Open on a status row): segments, ←/→/Space/Escape
+  and click zones step between statuses and authors; stepping past the
+  last closes it. A typed reply sends to the author and opens their chat;
+  stepping to another author clears a half-typed reply.
 
 ## G. Channels (includes today's rail work)
 
@@ -131,13 +137,14 @@ passed from a fixture or demo run.
   for the channel/phone.
 - [ ] Mute and unmute the channel; mute state matches on the phone.
 - [ ] Unread badge on the rail Channels button appears/clears correctly.
-- [ ] Leave the channel from desktop (or phone), confirm it disappears from
-  the filtered list; rejoin from the phone and confirm it returns.
+- [ ] Leave the channel from its menu (chat-list right-click or the
+  conversation menu → Leave channel), confirm the leave lands and the
+  channel leaves the filtered list; rejoin from the phone and confirm it
+  returns.
 - [ ] Join by invite: with no channels followed, the Channels header's Join
   button opens the dialog; pasting a real channel invite link joins it,
   the dialog closes, and the channel opens in its chat. A bogus link shows
-  an error and sends nothing. (Leaving a channel from desktop is not
-  wired yet — leave from the phone for this pass.)
+  an error and sends nothing.
 - [ ] Sidebar hidden (Ctrl+B): Status/Channels stay in the rail above the
   avatar column and keep working.
 
@@ -179,8 +186,10 @@ community; if this account has none, note that and skip to the join check.
 - [ ] Opening a joined subgroup opens that group chat (messages load,
   sending works); opening the announcement subgroup shows its read-only
   state for non-admins correctly.
-- [ ] A subgroup this account has not joined shows "Not a member" and does
-  not open.
+- [ ] A subgroup this account has not joined shows a Join button instead of
+  opening; clicking it shows "Joining…", then the subgroup becomes
+  openable and also appears in the normal chat list. An approval-only
+  subgroup shows the "admin must approve" message instead.
 - [ ] Unread badge on the rail Communities button matches the total unread
   across joined subgroups; reading a subgroup clears its share.
 - [ ] Retry after a forced failure (e.g. DND on, then open Communities):

@@ -62,17 +62,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 segments(ui, &palette, &viewer, &statuses);
                 header(app, ui, &entry);
                 media(app, ui, &entry);
-                footer(app, ui);
+                footer(app, ui, &entry);
             });
-            // Click zones over the card below its header: left goes back,
-            // right goes on, like tapping a story on the phone.
+            // Click strips along the card's edges, clear of the header above
+            // and the reply row at the foot: left goes back, right goes on,
+            // like tapping a story on the phone.
             let zones = Rect::from_min_max(
                 pos2(card.left(), card.top() + 64.0),
-                pos2(card.right(), card.bottom()),
+                pos2(card.right(), (card.bottom() - 96.0).max(card.top() + 64.0)),
             );
-            let split = zones.center().x;
-            let previous = Rect::from_min_max(zones.min, pos2(split, zones.bottom()));
-            let next = Rect::from_min_max(pos2(split, zones.top()), zones.max);
+            let previous = Rect::from_min_max(zones.min, pos2(zones.left() + 48.0, zones.bottom()));
+            let next = Rect::from_min_max(pos2(zones.right() - 48.0, zones.top()), zones.max);
             if ui
                 .interact(
                     previous,
@@ -100,6 +100,7 @@ fn step(app: &mut App, delta: i32) {
         return;
     };
     if viewer.step(&statuses, delta) {
+        app.status_reply_text.clear();
         app.status_viewer = Some(viewer);
     } else if delta > 0 {
         app.status_viewer = None;
@@ -281,8 +282,8 @@ fn media(app: &mut App, ui: &mut egui::Ui, entry: &crate::gb::StatusEntry) {
     });
 }
 
-/// The keyboard hint at the card's foot.
-fn footer(app: &App, ui: &mut egui::Ui) {
+/// The reply field and keyboard hint at the card's foot.
+fn footer(app: &mut App, ui: &mut egui::Ui, entry: &crate::gb::StatusEntry) {
     let palette = app.palette;
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
         ui.add_space(12.0);
@@ -292,5 +293,54 @@ fn footer(app: &App, ui: &mut egui::Ui) {
             theme::regular(11.5),
             palette.secondary,
         );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let name = entry
+                .sender_name
+                .clone()
+                .unwrap_or_else(|| app.display_name(&entry.sender));
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut app.status_reply_text)
+                    .hint_text(gettext(app.locale, "Reply to {name}…").replace("{name}", &name))
+                    .desired_width(ui.available_width() - 86.0)
+                    .font(theme::regular(13.5))
+                    .text_color(palette.text),
+            );
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(egui::Id::new("status-reply-field"), field.rect);
+            });
+            if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                send_reply(app, entry);
+                return;
+            }
+            let can_send = !app.status_reply_text.trim().is_empty() && app.editing.is_none();
+            let sent = ui.add_enabled_ui(can_send, |ui| {
+                theme::pill_button(ui, &palette, &gettext(app.locale, "Send"), true)
+            });
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(egui::Id::new("status-reply-send"), sent.inner.rect);
+            });
+            if sent.inner.clicked() {
+                send_reply(app, entry);
+            }
+        });
     });
+}
+
+/// Sends the typed reply to the status author and opens their chat, where
+/// the outgoing message is already filed. Refused while a message edit is
+/// in flight in the background chat, which `SendText` would hijack.
+fn send_reply(app: &mut App, entry: &crate::gb::StatusEntry) {
+    let text = app.status_reply_text.trim().to_owned();
+    if text.is_empty() || app.editing.is_some() {
+        return;
+    }
+    app.status_reply_text.clear();
+    app.actions.push(Action::SendText {
+        chat: entry.sender.clone(),
+        text,
+        quoting: None,
+    });
+    app.status_viewer = None;
+    app.actions.push(Action::OpenChat(entry.sender.clone()));
 }

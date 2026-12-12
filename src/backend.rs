@@ -1207,6 +1207,17 @@ pub enum Command {
     ChannelJoined {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
+    /// Joins a subgroup of a community.
+    JoinSubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Internal result of joining a community subgroup.
+    SubgroupJoined {
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
+    },
     /// Ask GitHub whether a newer release exists.
     CheckForUpdates,
     InspectUpdate,
@@ -1730,6 +1741,12 @@ pub enum Event {
     /// Joining a channel through an invite finished.
     ChannelJoined {
         result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Joining a community subgroup finished.
+    SubgroupJoined {
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
     },
     /// A picture picked for a group being created, staged as a JPEG.
     NewGroupPicture(Result<std::path::PathBuf, String>),

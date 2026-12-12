@@ -1508,7 +1508,7 @@ fn join_channel(app: &mut App, ui: &mut egui::Ui) {
         ui,
         crate::i18n::gettext(
             app.locale,
-            "Paste a channel invite link to follow that channel. Channels are read-only here; leave one any time from your phone.",
+            "Paste a channel invite link to follow that channel. Channels are read-only here; leave one any time from its menu.",
         ),
         theme::regular(13.0),
         palette.secondary,

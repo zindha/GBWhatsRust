@@ -3523,6 +3523,11 @@ pub enum Action {
     ShowCommunities(bool),
     /// Fetches the account's communities and their subgroups again.
     FetchCommunities,
+    /// Joins one community subgroup the account is not a member of.
+    JoinSubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
     /// Mutes (`true`) or unmutes every followed channel.
     MuteAllChannels(bool),
     /// Joins the group of the invite being previewed.

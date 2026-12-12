@@ -26067,6 +26067,47 @@ mod rail_tests {
         assert!(app.status_viewer.is_none(), "Escape closes");
     }
 
+    #[test]
+    fn joining_a_subgroup_from_the_panel_marks_it_joining() {
+        let (mut app, ctx) = open("communities", false);
+        // Chess Club is the demo community's not-joined subgroup.
+        let join = ctx
+            .read_response(egui::Id::new((
+                "community-subgroup-join",
+                "120363099988877766@g.us",
+            )))
+            .expect("the join button")
+            .rect;
+        click(&mut app, &ctx, 1180.0, join.center());
+        assert!(
+            app.communities_joining.contains("120363099988877766@g.us"),
+            "the join is in flight"
+        );
+    }
+
+    #[test]
+    fn replying_to_a_status_sends_and_opens_the_chat() {
+        let (mut app, ctx) = open("statusviewer", false);
+        let field = recorded(&ctx, egui::Id::new("status-reply-field")).expect("the reply field");
+        click(&mut app, &ctx, 1180.0, field.center());
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Text("Nice update!".into())],
+        );
+        assert_eq!(app.status_reply_text, "Nice update!");
+        let send = recorded(&ctx, egui::Id::new("status-reply-send")).expect("the send button");
+        click(&mut app, &ctx, 1180.0, send.center());
+        assert!(app.status_reply_text.is_empty(), "the reply went out");
+        assert!(app.status_viewer.is_none(), "the viewer closes");
+        assert_eq!(
+            app.open_chat.as_deref(),
+            Some("14155550199@s.whatsapp.net"),
+            "the author's chat opens"
+        );
+    }
+
     /// With the list shown, the lights sit in its header's row and there is
     /// no strip; in full screen there are no lights and no strip either.
     #[test]

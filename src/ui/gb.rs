@@ -2328,6 +2328,7 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                                     app.gb.status_selected = Some(entry.id.clone());
                                     app.actions
                                         .push(Action::GbMarkStatusViewed(entry.id.clone()));
+                                    app.status_reply_text.clear();
                                     app.status_viewer =
                                         crate::gb::StatusViewer::open(&statuses, &entry.id);
                                 }

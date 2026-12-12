@@ -934,7 +934,7 @@ fn communities_list(app: &mut App, ui: &mut egui::Ui) {
                 community_row(app, ui, &palette, entry);
                 if app.communities_open.contains(&entry.id) {
                     for subgroup in &entry.subgroups {
-                        subgroup_row(app, ui, &palette, subgroup);
+                        subgroup_row(app, ui, &palette, &entry.id, subgroup);
                     }
                 }
             }
@@ -1018,11 +1018,12 @@ fn community_row(
 }
 
 /// One subgroup under its community. A subgroup that is one of this
-/// account's chats opens it; one that is not joined is listed muted.
+/// account's chats opens it; one that is not joined offers Join instead.
 fn subgroup_row(
     app: &mut App,
     ui: &mut egui::Ui,
     palette: &Palette,
+    parent: &str,
     subgroup: &crate::model::CommunitySubgroup,
 ) {
     let width = ui.available_width();
@@ -1079,6 +1080,51 @@ fn subgroup_row(
         1,
     );
     subject.paint(ui, pos2(rect.left() + 88.0, rect.top() + 13.0), tint);
+    if joined.is_none() {
+        let joining = app.communities_joining.contains(&subgroup.id);
+        let button = Rect::from_min_size(
+            pos2(rect.right() - 84.0, rect.center().y - 13.0),
+            vec2(68.0, 26.0),
+        );
+        let response = ui.interact(
+            button,
+            egui::Id::new(("community-subgroup-join", subgroup.id.as_str())),
+            if joining {
+                Sense::hover()
+            } else {
+                Sense::click()
+            },
+        );
+        theme::reveal_focus(&response);
+        let fill = if joining {
+            palette.surface_active
+        } else {
+            palette.accent
+        };
+        ui.painter().rect_filled(button, 13.0, fill);
+        ui.painter().text(
+            button.center(),
+            egui::Align2::CENTER_CENTER,
+            if joining {
+                crate::i18n::gettext(app.locale, "Joining…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Join").into_owned()
+            },
+            theme::medium(12.0),
+            if joining {
+                palette.text
+            } else {
+                palette.on_accent
+            },
+        );
+        if response.clicked() {
+            app.actions.push(Action::JoinSubgroup {
+                community: parent.to_owned(),
+                subgroup: subgroup.id.clone(),
+            });
+        }
+        return;
+    }
     let unread = joined.map_or(0, |chat| chat.unread);
     if unread > 0 {
         ui.painter().text(

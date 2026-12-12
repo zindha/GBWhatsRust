@@ -129,6 +129,8 @@ pub struct Account {
     pub show_communities: bool,
     /// Communities expanded to their subgroups in the panel.
     pub communities_open: HashSet<ChatId>,
+    /// Subgroups whose join is in flight, by subgroup id.
+    pub communities_joining: HashSet<ChatId>,
     /// Ids of the starred messages of each chat, for the mark in the
     /// conversation. Filled when a chat opens and on every confirmed star.
     pub stars: HashMap<ChatId, HashSet<String>>,
@@ -261,6 +263,7 @@ impl Account {
             communities_loading: false,
             show_communities: false,
             communities_open: HashSet::new(),
+            communities_joining: HashSet::new(),
             stars: HashMap::new(),
             pins: HashMap::new(),
             chat_pins: HashMap::new(),

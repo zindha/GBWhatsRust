@@ -683,6 +683,8 @@ pub struct App {
     pub image_preview: Option<PreviewState>,
     /// Status being viewed full-screen, if any.
     pub status_viewer: Option<crate::gb::StatusViewer>,
+    /// Text typed in the status viewer's reply field.
+    pub status_reply_text: String,
     /// The motion photo whose clip plays over it: its chat and message.
     pub motion_playing: Option<(ChatId, String)>,
     /// Sticker currently shown large.
@@ -1734,6 +1736,7 @@ impl App {
             pauses_media: false,
             image_preview: None,
             status_viewer: None,
+            status_reply_text: String::new(),
             motion_playing: None,
             sticker_view: None,
             viewer_media: Vec::new(),
@@ -5608,6 +5611,28 @@ impl App {
                             }
                             self.chat_filter = crate::model::ChatFilter::Channels;
                             self.actions.push(Action::OpenChat(answer.id));
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::SubgroupJoined {
+                subgroup, result, ..
+            } => {
+                self.account_mut().communities_joining.remove(&subgroup);
+                match result {
+                    Ok(()) => {
+                        if live {
+                            let said = crate::i18n::gettext(
+                                self.locale,
+                                "Joined. Find it under its community above.",
+                            );
+                            self.toast(said.into_owned());
+                            self.actions.push(Action::FetchCommunities);
                         }
                     }
                     Err(error) => {
@@ -11422,6 +11447,17 @@ impl App {
                 if !self.communities_loading {
                     self.communities_loading = true;
                     self.backend.send(Command::FetchCommunities);
+                }
+            }
+            Action::JoinSubgroup {
+                community,
+                subgroup,
+            } => {
+                if self.communities_joining.insert(subgroup.clone()) {
+                    self.backend.send(Command::JoinSubgroup {
+                        community,
+                        subgroup,
+                    });
                 }
             }
             Action::SelectLabel(label) => self.select_label(label),
@@ -22320,6 +22356,29 @@ mod tests {
         assert!(app.join_channel_pending);
         // A second click while joining sends nothing more.
         app.apply(Action::JoinChannel, &ctx);
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn joining_a_subgroup_sends_the_join_once() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let join = || Action::JoinSubgroup {
+            community: "120363012345678901@g.us".into(),
+            subgroup: "120363099988877766@g.us".into(),
+        };
+        app.apply(join(), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::JoinSubgroup { community, subgroup })
+                if community == "120363012345678901@g.us"
+                    && subgroup == "120363099988877766@g.us"
+        ));
+        assert!(app.communities_joining.contains("120363099988877766@g.us"));
+        // A second click while joining sends nothing more.
+        app.apply(join(), &ctx);
         assert!(commands.try_recv().is_err());
     }
 

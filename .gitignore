@@ -1,0 +1,32 @@
+/target/
+**/target/
+.idea/
+.vscode/
+.claude/
+.direnv/
+
+/.cache/
+
+/dist/
+
+/packaging/flatpak/built/
+/packaging/flatpak/cargo-sources.json
+/packaging/flatpak/flatpak-cargo-generator.py
+/.flatpak-builder/
+/build-dir/
+
+# Local-only trees: provenance copies and evidence stay on disk, untracked.
+/.migration/
+/artifacts/
+/exports/
+/tmp-test/
+/.unslop-anything/
+
+# Build/test noise at the workspace root (logs remain on disk).
+/*.log
+/*-exit.txt
+/scripts/.tmp-*
+
+.DS_Store
+Thumbs.db
+.env

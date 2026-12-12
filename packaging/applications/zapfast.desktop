@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=GBWhatsRust
+GenericName=WhatsApp Client
+Comment=Native WhatsApp client with privacy and productivity features
+Exec=gbwhatsrust-native %U
+Icon=org.gbwhatsrust.GBWhatsRust
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=whatsapp;chat;messaging;gbwhatsrust;
+StartupWMClass=org.gbwhatsrust.GBWhatsRust
+MimeType=x-scheme-handler/whatsapp;x-scheme-handler/wa;
+SingleMainWindow=true
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit GBWhatsRust
+Exec=gbwhatsrust-native quit

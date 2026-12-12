@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GBWhatsRust's isolated per-user Windows Installer package (WiX 5).
+     Upstream installer identities are deliberately not adopted. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+  xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="GBWhatsRust" Manufacturer="GBWhatsRust"
+    Version="$(Version)" UpgradeCode="{C43D1D43-DC83-54CF-9159-8350DFD06C5B}"
+    Scope="perUser" Compressed="yes" Language="1033">
+    <SummaryInformation Description="GBWhatsRust" Manufacturer="GBWhatsRust" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="GBWhatsRustIcon" SourceFile="$(sys.SOURCEFILEDIR)zapfast.ico" />
+    <Property Id="ARPPRODUCTICON" Value="GBWhatsRustIcon" />
+    <Property Id="ARPCOMMENTS" Value="Based on ZapFast Plus by Lucas Apolinário and ZapFast by Carmine Paolino. MIT License. Not affiliated with WhatsApp or Meta." />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="WHATSRUSTFOLDER">
+      <RegistrySearch Id="PreviousFolder" Root="HKCU" Key="Software\GBWhatsRust\NativePlus"
+        Name="InstallFolder" Type="directory" />
+    </Property>
+    <Property Id="INNOFOLDER">
+      <RegistrySearch Id="InnoAppPath" Root="HKCU"
+        Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{D8B7C447-7611-55D9-973A-E46082C37DB1}_is1"
+        Name="Inno Setup: App Path" Type="directory" />
+    </Property>
+    <Property Id="DESKTOPSHORTCUT">
+      <DirectorySearch Id="Desktop" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="DesktopShortcut" Name="GBWhatsRust.lnk" />
+      </DirectorySearch>
+    </Property>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="GBWhatsRust-NativePlus" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+    <SetDirectory Id="INSTALLFOLDER" Action="InstallIntoEarlierMsiFolder" Value="[WHATSRUSTFOLDER]" Sequence="both"
+      Condition="WHATSRUSTFOLDER AND NOT INNOFOLDER" />
+    <SetDirectory Id="INSTALLFOLDER" Action="InstallIntoInnoFolder" Value="[INNOFOLDER]" Sequence="both"
+      Condition="INNOFOLDER" />
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="Program" Guid="{AE14F5B2-46C1-5EE7-9D60-A35F1BB741B2}">
+        <File Id="GBWhatsRustExe" Name="gbwhatsrust-native.exe" Source="$(SourceDir)\gbwhatsrust-native.exe" KeyPath="no" />
+        <!-- Serialized installer marker retained for installation detection. -->
+        <File Id="InstallerMarker" Name="zapfast-installer.txt" Source="$(SourceDir)\zapfast-installer.txt" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\GBWhatsRust\NativePlus" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+      <Component Id="Documents" Guid="{D674B076-E40F-5C88-B16B-C50CF84BFE31}">
+        <File Id="Readme" Name="README.md" Source="$(SourceDir)\README.md" KeyPath="no" />
+        <File Id="License" Name="LICENSE" Source="$(SourceDir)\LICENSE" KeyPath="no" />
+        <File Id="Notices" Name="THIRD-PARTY-NOTICES.md" Source="$(SourceDir)\THIRD-PARTY-NOTICES.md" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\GBWhatsRust\NativePlus" Name="Documents" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="InnoTakeover" Guid="{CCBE0620-3106-52DD-A376-0CD76F39F5C8}" Condition="INNOFOLDER">
+        <RemoveFile Id="InnoUninstaller" Name="unins000.*" On="install" />
+        <RemoveRegistryKey Root="HKCU" Action="removeOnInstall"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{D8B7C447-7611-55D9-973A-E46082C37DB1}_is1" />
+        <RegistryValue Root="HKCU" Key="Software\GBWhatsRust\NativePlus" Name="TookOverInno" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <ComponentGroup Id="Shortcuts">
+      <Component Id="StartMenuShortcut" Guid="{953F207A-1AAC-5AE8-840A-73521ABF24F4}" Directory="ProgramMenuFolder">
+        <Shortcut Id="GBWhatsRustShortcut" Name="GBWhatsRust" Description="WhatsApp, native and fast"
+          Target="[#GBWhatsRustExe]" WorkingDirectory="INSTALLFOLDER">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="org.gbwhatsrust.GBWhatsRust" />
+        </Shortcut>
+        <RegistryValue Root="HKCU" Key="Software\GBWhatsRust\NativePlus" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopShortcut" Guid="{C09BA1FD-942A-541C-BF7B-DA39B6D99C96}" Directory="DesktopFolder" Condition="DESKTOPSHORTCUT">
+        <Shortcut Id="DesktopGBWhatsRustShortcut" Name="GBWhatsRust" Target="[#GBWhatsRustExe]" WorkingDirectory="INSTALLFOLDER">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="org.gbwhatsrust.GBWhatsRust" />
+        </Shortcut>
+        <RegistryValue Root="HKCU" Key="Software\GBWhatsRust\NativePlus" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <Feature Id="Main" Title="GBWhatsRust" AllowAbsent="no">
+      <ComponentGroupRef Id="Program" />
+      <ComponentGroupRef Id="Shortcuts" />
+    </Feature>
+    <util:CloseApplication Id="GBWhatsRustRunning" Target="gbwhatsrust-native.exe" Property="WHATSRUSTRUNNING" RebootPrompt="no" />
+    <CustomAction Id="RefuseWhileRunning" Error="GBWhatsRust is running. Quit GBWhatsRust, then try again." />
+    <InstallExecuteSequence>
+      <Custom Action="RefuseWhileRunning" After="Wix4CloseApplications_$(sys.BUILDARCHSHORT)" Condition="WHATSRUSTRUNNING" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

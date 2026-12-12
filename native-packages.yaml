@@ -1,0 +1,29 @@
+# Local Windows packaging only. Upstream publication/signing configuration is
+# preserved in .migration/plus-source/native-packages.yaml and is not a WhatsRust feed.
+---
+schema: 1
+tool:
+  version: 0.11.0
+  nfpm: 2.47.0
+targets:
+  windows-amd64:
+    platform: windows
+    arch: amd64
+    formats: [msi]
+    input:
+      kind: directory
+      local: dist/windows-input-x86_64-pc-windows-msvc
+    native:
+      command: [ruby, packaging/windows/msi.rb, '@PAYLOAD@', '@PACKAGE@', '@VERSION@']
+      output: 'whatsrust-@TAG@-x86_64-pc-windows-msvc.msi'
+  windows-arm64:
+    platform: windows
+    arch: arm64
+    formats: [msi]
+    input:
+      kind: directory
+      local: dist/windows-input-aarch64-pc-windows-msvc
+    native:
+      command: [ruby, packaging/windows/msi.rb, '@PAYLOAD@', '@PACKAGE@', '@VERSION@']
+      output: 'whatsrust-@TAG@-aarch64-pc-windows-msvc.msi'
+version_file: Cargo.toml

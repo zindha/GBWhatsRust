@@ -1,5 +1,5 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
-//! clients have it: Chats, Calls, Status and Channels at the top;
+//! clients have it: Chats, Calls, Status, Channels and Communities at the top;
 //! Starred, Archived and Locked
 //! chats (while there are any), Settings and our own avatar (the account
 //! switcher) at the bottom. While the chat list is hidden, the chats'
@@ -71,14 +71,16 @@ pub enum Destination {
     Settings,
     Status,
     Channels,
+    Communities,
 }
 
 /// Primary destinations, in their visual and keyboard order.
-const TOP: [Destination; 4] = [
+const TOP: [Destination; 5] = [
     Destination::Chats,
     Destination::Calls,
     Destination::Status,
     Destination::Channels,
+    Destination::Communities,
 ];
 
 impl Destination {
@@ -89,11 +91,23 @@ impl Destination {
         }
         let chats = app.page == Page::Chats && !app.show_starred;
         let channels = app.chat_filter == ChatFilter::Channels && app.label_filter.is_none();
+        let communities = app.show_communities;
         match self {
-            Self::Chats => chats && !app.show_archived && !app.locked_folder_open() && !channels,
+            Self::Chats => {
+                chats
+                    && !app.show_archived
+                    && !app.locked_folder_open()
+                    && !channels
+                    && !communities
+            }
             Self::Calls => app.page == Page::Calls,
             Self::Status => false,
-            Self::Channels => chats && !app.show_archived && !app.locked_folder_open() && channels,
+            Self::Channels => {
+                chats && !app.show_archived && !app.locked_folder_open() && channels && !communities
+            }
+            Self::Communities => {
+                chats && !app.show_archived && !app.locked_folder_open() && communities
+            }
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
@@ -121,6 +135,9 @@ impl Destination {
             }
             if app.show_starred {
                 actions.push(Action::ToggleStarred);
+            }
+            if app.show_communities {
+                actions.push(Action::ShowCommunities(false));
             }
         };
         match self {
@@ -157,6 +174,26 @@ impl Destination {
                     actions.push(Action::SetChatFilter(ChatFilter::Channels));
                 }
             }
+            Self::Communities => {
+                // Like Channels, but without `to_chats`: that would leave the
+                // panel this destination is opening.
+                if app.page != Page::Chats {
+                    actions.push(Action::Open(Page::Chats));
+                }
+                if app.show_starred {
+                    actions.push(Action::ToggleStarred);
+                }
+                // Leaving Starred already expands the sidebar.
+                if !app.sidebar_visible && !app.show_starred {
+                    actions.push(Action::ToggleSidebar);
+                }
+                if !app.search.is_empty() {
+                    actions.push(Action::Search(String::new()));
+                }
+                if !self.lit(app) {
+                    actions.push(Action::ShowCommunities(true));
+                }
+            }
             Self::Calls => {
                 if app.page != Page::Calls {
                     actions.push(Action::Open(Page::Calls));
@@ -165,6 +202,9 @@ impl Destination {
             Self::Starred => {
                 if app.page != Page::Chats {
                     actions.push(Action::Open(Page::Chats));
+                }
+                if app.show_communities {
+                    actions.push(Action::ShowCommunities(false));
                 }
                 if !app.show_starred {
                     actions.push(Action::ToggleStarred);
@@ -505,6 +545,24 @@ fn destination_button(
                 ),
             )
         }
+        Destination::Communities => {
+            if let Some(Ok(entries)) = &app.communities {
+                badge = entries
+                    .iter()
+                    .flat_map(|entry| &entry.subgroups)
+                    .map(|subgroup| app.chat(&subgroup.id).map_or(0, |chat| chat.unread))
+                    .sum();
+            }
+            (
+                Icon::Users,
+                Stop::Communities,
+                format!(
+                    "{} ({})",
+                    gettext(app.locale, "Communities"),
+                    super::keys::label("Ctrl+Shift+5")
+                ),
+            )
+        }
         Destination::Starred => (
             Icon::Star,
             Stop::Starred,
@@ -615,6 +673,7 @@ mod tests {
                 Destination::Calls,
                 Destination::Status,
                 Destination::Channels,
+                Destination::Communities,
                 Destination::Starred,
                 Destination::Archived,
                 Destination::Locked,
@@ -640,6 +699,11 @@ mod tests {
         assert_eq!(lit(&app), [Destination::Channels]);
         app.show_archived = true;
         assert_eq!(lit(&app), [Destination::Archived]);
+        app.show_archived = false;
+        app.show_communities = true;
+        assert_eq!(lit(&app), [Destination::Communities]);
+        app.show_communities = false;
+        assert_eq!(lit(&app), [Destination::Channels]);
         app.dialog = Some(Dialog::GbStatuses);
         assert_eq!(lit(&app), [Destination::Status]);
         app.page = Page::Calls;
@@ -691,6 +755,41 @@ mod tests {
                 Action::ToggleStarred,
                 Action::Search(query),
                 Action::SetChatFilter(ChatFilter::Channels)
+            ] if query.is_empty()
+        ));
+    }
+
+    #[test]
+    fn communities_opens_its_panel_and_chats_leaves_it() {
+        let (_root, mut app) = app();
+        assert!(Destination::Communities.offered(&app));
+        assert!(matches!(
+            Destination::Communities.actions(&app).as_slice(),
+            [Action::ShowCommunities(true)]
+        ));
+        app.show_communities = true;
+        assert!(Destination::Communities.actions(&app).is_empty());
+        app.sidebar_visible = false;
+        assert!(matches!(
+            Destination::Communities.actions(&app).as_slice(),
+            [Action::ToggleSidebar]
+        ));
+        app.sidebar_visible = true;
+        assert!(matches!(
+            Destination::Chats.actions(&app).as_slice(),
+            [Action::ShowCommunities(false)]
+        ));
+        app.page = Page::Calls;
+        app.show_starred = true;
+        app.sidebar_visible = false;
+        app.search = "old query".into();
+        assert!(matches!(
+            Destination::Communities.actions(&app).as_slice(),
+            [
+                Action::Open(Page::Chats),
+                Action::ToggleStarred,
+                Action::Search(query),
+                Action::ShowCommunities(true)
             ] if query.is_empty()
         ));
     }

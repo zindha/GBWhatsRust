@@ -2071,6 +2071,12 @@ impl App {
         if self.locked_folder {
             self.close_locked_folder();
         }
+        // Communities fetched for the previous account, and the fetch still
+        // in flight for it, must not land in this account's panel.
+        self.communities = None;
+        self.communities_loading = false;
+        self.show_communities = false;
+        self.communities_open.clear();
         self.sticker_shelf = StickerShelf::default();
         self.sticker_emojis.clear();
         self.sticker_pack_created = None;
@@ -5577,6 +5583,10 @@ impl App {
                     }
                     Err(err) => self.toast_error(err),
                 }
+            }
+            Event::Communities { result } => {
+                self.account_mut().communities_loading = false;
+                self.account_mut().communities = Some(result);
             }
             Event::GroupJoinRequestHandled {
                 chat,
@@ -11346,6 +11356,26 @@ impl App {
                         self.search_hits.clear();
                     }
                     self.backend.send(Command::LoadStarred);
+                }
+            }
+            Action::ShowCommunities(show) => {
+                // The rail, the list header's Back and Escape all land here.
+                self.sidebar_visible = true;
+                self.show_communities = show;
+                if show {
+                    self.show_starred = false;
+                    self.show_archived = false;
+                    if self.locked_folder {
+                        self.close_locked_folder();
+                        self.search.clear();
+                        self.search_hits.clear();
+                    }
+                }
+            }
+            Action::FetchCommunities => {
+                if !self.communities_loading {
+                    self.communities_loading = true;
+                    self.backend.send(Command::FetchCommunities);
                 }
             }
             Action::SelectLabel(label) => self.select_label(label),

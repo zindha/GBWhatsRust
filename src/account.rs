@@ -120,6 +120,15 @@ pub struct Account {
     /// them instead of the chats.
     pub starred: Vec<crate::archive::Starred>,
     pub show_starred: bool,
+    /// The account's communities and their subgroups, once fetched for the
+    /// Communities panel; `None` until the first fetch answers.
+    pub communities: Option<Result<Vec<crate::model::CommunityEntry>, String>>,
+    /// Whether a communities fetch is in flight for this account.
+    pub communities_loading: bool,
+    /// Whether the left panel lists communities instead of the chats.
+    pub show_communities: bool,
+    /// Communities expanded to their subgroups in the panel.
+    pub communities_open: HashSet<ChatId>,
     /// Ids of the starred messages of each chat, for the mark in the
     /// conversation. Filled when a chat opens and on every confirmed star.
     pub stars: HashMap<ChatId, HashSet<String>>,
@@ -248,6 +257,10 @@ impl Account {
             labels: Vec::new(),
             starred: Vec::new(),
             show_starred: false,
+            communities: None,
+            communities_loading: false,
+            show_communities: false,
+            communities_open: HashSet::new(),
             stars: HashMap::new(),
             pins: HashMap::new(),
             chat_pins: HashMap::new(),

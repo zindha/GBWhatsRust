@@ -5239,6 +5239,92 @@ impl Worker {
         });
     }
 
+    /// Fetches the communities the account participates in, with each
+    /// community's subgroups, and answers with [`Event::Communities`].
+    fn fetch_communities(&mut self) {
+        let Some(client) = self.client.clone() else {
+            self.emit(Event::Communities {
+                result: Err("Not connected to WhatsApp".to_owned()),
+            });
+            return;
+        };
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            const MAX_COMMUNITIES: usize = 16;
+            const MAX_SUBGROUPS: usize = 128;
+            let fetch = async {
+                let parents = client.community().list_participating().await?;
+                if parents.len() > MAX_COMMUNITIES {
+                    log::warn!("listing only the first {MAX_COMMUNITIES} communities");
+                }
+                let mut entries = Vec::new();
+                for parent in parents.into_iter().take(MAX_COMMUNITIES) {
+                    let subgroups = client
+                        .community()
+                        .get_subgroups(&parent.id)
+                        .await
+                        .unwrap_or_default();
+                    entries.push(Self::community_entry(parent, subgroups, MAX_SUBGROUPS));
+                }
+                Ok::<_, whatsapp_rust::CommunityError>(entries)
+            };
+            let result = match tokio::time::timeout(Duration::from_secs(30), fetch).await {
+                Ok(found) => found.map_err(|error| error.to_string()),
+                Err(_) => Err("Timed out fetching communities".to_owned()),
+            };
+            let _ = events.send(Event::Communities { result });
+            waker.wake();
+        });
+    }
+
+    /// One community entry from its overview and subgroups.
+    fn community_entry(
+        parent: whatsapp_rust::GroupOverview,
+        subgroups: Vec<whatsapp_rust::CommunitySubgroup>,
+        max_subgroups: usize,
+    ) -> crate::model::CommunityEntry {
+        let subgroups = subgroups
+            .into_iter()
+            .take(max_subgroups)
+            .map(|subgroup| crate::model::CommunitySubgroup {
+                id: subgroup.id.to_string(),
+                subject: subgroup.subject,
+                participant_count: subgroup.participant_count,
+                announcement: subgroup.is_default_sub_group,
+                general: subgroup.is_general_chat,
+            })
+            .collect();
+        crate::model::CommunityEntry {
+            id: parent.id.to_string(),
+            subject: parent.subject.unwrap_or_default(),
+            participant_count: parent.participant_count,
+            subgroups: Self::order_subgroups(subgroups),
+        }
+    }
+
+    /// Announcement subgroup first, then the general chat, then the rest by
+    /// name: the order WhatsApp's community pane lists them in.
+    fn order_subgroups(
+        mut subgroups: Vec<crate::model::CommunitySubgroup>,
+    ) -> Vec<crate::model::CommunitySubgroup> {
+        fn rank(subgroup: &crate::model::CommunitySubgroup) -> u8 {
+            if subgroup.announcement {
+                0
+            } else if subgroup.general {
+                1
+            } else {
+                2
+            }
+        }
+        subgroups.sort_by(|a, b| {
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| a.subject.to_lowercase().cmp(&b.subject.to_lowercase()))
+        });
+        subgroups
+    }
+
     // --- WhatsApp events -------------------------------------------------
 
     /// The callback owns its original generation, even if it runs after logout.
@@ -10439,6 +10525,7 @@ impl Worker {
                 approve,
             } => self.handle_group_join_request(chat, participant, approve),
             Command::RefreshGroupInfo(chat) => self.request_group_info(&chat, true),
+            Command::FetchCommunities => self.fetch_communities(),
             Command::GifResults {
                 query,
                 offset,
@@ -33535,5 +33622,25 @@ mod ghost_mode_tests {
                 .unwrap()
                 .forwarded
         );
+    }
+
+    #[test]
+    fn community_subgroups_order_announcement_then_general_then_name() {
+        use crate::model::CommunitySubgroup;
+        let subgroup = |subject: &str, announcement: bool, general: bool| CommunitySubgroup {
+            id: format!("{subject}@g.us"),
+            subject: subject.to_owned(),
+            participant_count: None,
+            announcement,
+            general,
+        };
+        let ordered = Worker::order_subgroups(vec![
+            subgroup("zeta", false, false),
+            subgroup("General", false, true),
+            subgroup("Alpha", false, false),
+            subgroup("Announcements", true, false),
+        ]);
+        let subjects: Vec<&str> = ordered.iter().map(|s| s.subject.as_str()).collect();
+        assert_eq!(subjects, ["Announcements", "General", "Alpha", "zeta"]);
     }
 }

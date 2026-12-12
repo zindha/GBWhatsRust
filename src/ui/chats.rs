@@ -169,6 +169,27 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                     let buttons_width = header_buttons_width(ui, &buttons) + room.right;
                     if app.page == Page::Calls && app.new_call {
                         new_call_header(app, ui, 20.0, buttons_width);
+                    } else if app.page != Page::Calls && app.show_communities {
+                        if theme::icon_button(
+                            ui,
+                            Icon::ArrowLeft,
+                            18.0,
+                            palette.secondary,
+                            palette.text,
+                            "Back to chats",
+                        )
+                        .tab_stop(Stop::Back)
+                        .clicked()
+                        {
+                            app.actions.push(Action::ShowCommunities(false));
+                        }
+                        header_title(
+                            ui,
+                            crate::i18n::gettext(app.locale, "Communities").as_ref(),
+                            theme::bold(20.0),
+                            palette.text,
+                            buttons_width,
+                        );
                     } else if app.page != Page::Calls && app.show_starred {
                         if theme::icon_button(
                             ui,
@@ -375,7 +396,7 @@ fn header_buttons(ctx: &egui::Context, calls: bool) -> Vec<HeaderButton> {
 /// new-call list or the starred messages, whose Back leads out of them.
 fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     let calls = app.page == Page::Calls;
-    if (calls && app.new_call) || (!calls && app.show_starred) {
+    if (calls && app.new_call) || (!calls && (app.show_starred || app.show_communities)) {
         return Vec::new();
     }
     header_buttons(ctx, calls)
@@ -506,6 +527,27 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
                 let buttons = list_header_buttons(app, ui.ctx());
                 if app.page == Page::Calls && app.new_call {
                     new_call_header(app, ui, 16.0, header_buttons_width(ui, &buttons));
+                } else if app.page != Page::Calls && app.show_communities {
+                    if theme::icon_button(
+                        ui,
+                        Icon::ArrowLeft,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        "Back to chats",
+                    )
+                    .tab_stop(Stop::Back)
+                    .clicked()
+                    {
+                        app.actions.push(Action::ShowCommunities(false));
+                    }
+                    header_title(
+                        ui,
+                        crate::i18n::gettext(app.locale, "Communities").as_ref(),
+                        theme::bold(16.0),
+                        palette.text,
+                        header_buttons_width(ui, &buttons),
+                    );
                 } else if app.page != Page::Calls && app.show_starred {
                     if theme::icon_button(
                         ui,
@@ -596,7 +638,7 @@ pub(super) const CHIP_FADE: f32 = 16.0;
 /// Filter chips under the search field. Search lists every match, so the
 /// chips hide there.
 fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
-    if app.show_starred {
+    if app.show_starred || app.show_communities {
         // The starred panel replaces the chat list, so its filters go with it.
         return;
     }
@@ -801,6 +843,246 @@ fn starred_list(app: &mut App, ui: &mut egui::Ui) {
     app.actions.append(&mut actions);
 }
 
+/// The communities panel: every community the account participates in, with
+/// its subgroups under it. Clicking a community expands it; clicking a
+/// subgroup that is one of this account's chats opens that chat. Subgroups
+/// the account has not joined are listed muted, with no way in yet.
+fn communities_list(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    if app.communities_loading || app.communities.is_none() {
+        // The first fetch is asked for from here, once: applying the action
+        // sets the loading flag the guard reads next frame.
+        if !app.communities_loading && ui.is_enabled() {
+            app.actions.push(Action::FetchCommunities);
+        }
+        widgets::empty_state(
+            ui,
+            &palette,
+            Icon::Users,
+            crate::i18n::gettext(locale, "Loading communities").as_ref(),
+            crate::i18n::gettext(locale, "Fetching your communities from WhatsApp.").as_ref(),
+        );
+        return;
+    }
+    let entries = match &app.communities {
+        Some(Ok(entries)) => entries.clone(),
+        Some(Err(error)) => {
+            widgets::empty_state(
+                ui,
+                &palette,
+                Icon::CircleAlert,
+                crate::i18n::gettext(locale, "Couldn't load communities").as_ref(),
+                error.as_str(),
+            );
+            ui.vertical_centered(|ui| {
+                if theme::pill_button(ui, &palette, &crate::i18n::gettext(locale, "Retry"), true)
+                    .clicked()
+                {
+                    app.actions.push(Action::FetchCommunities);
+                }
+            });
+            return;
+        }
+        None => return,
+    };
+    if entries.is_empty() {
+        widgets::empty_state(
+            ui,
+            &palette,
+            Icon::Users,
+            crate::i18n::gettext(locale, "No communities yet").as_ref(),
+            crate::i18n::gettext(locale, "Communities you are part of appear here.").as_ref(),
+        );
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for entry in &entries {
+                community_row(app, ui, &palette, entry);
+                if app.communities_open.contains(&entry.id) {
+                    for subgroup in &entry.subgroups {
+                        subgroup_row(app, ui, &palette, subgroup);
+                    }
+                }
+            }
+        });
+}
+
+/// One community: its name and size, expanding to its subgroups when clicked.
+fn community_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    entry: &crate::model::CommunityEntry,
+) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
+    let response = ui.interact(
+        rect,
+        egui::Id::new(("community-row", entry.id.as_str())),
+        Sense::click(),
+    );
+    theme::reveal_focus(&response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &entry.subject)
+    });
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect, 6.0, palette.surface_hover.gamma_multiply(0.5));
+    }
+    let open = app.communities_open.contains(&entry.id);
+    let chevron = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    theme::paint_icon(
+        ui,
+        chevron,
+        Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(36.0)),
+        16.0,
+        palette.secondary,
+    );
+    let subject = widgets::line(
+        ui,
+        &entry.subject,
+        theme::medium(14.5),
+        palette.text,
+        (width - 64.0).max(60.0),
+        1,
+    );
+    subject.paint(
+        ui,
+        pos2(rect.left() + 44.0, rect.top() + 15.0),
+        palette.text,
+    );
+    if let Some(count) = entry.participant_count {
+        let line = widgets::line(
+            ui,
+            &crate::i18n::gettext(app.locale, "{count} participants")
+                .replace("{count}", &count.to_string()),
+            theme::regular(12.0),
+            palette.secondary,
+            (width - 64.0).max(60.0),
+            1,
+        );
+        line.paint(
+            ui,
+            pos2(rect.left() + 44.0, rect.top() + 36.0),
+            palette.secondary,
+        );
+    }
+    if response.clicked() {
+        if open {
+            app.communities_open.remove(&entry.id);
+        } else {
+            app.communities_open.insert(entry.id.clone());
+        }
+    }
+}
+
+/// One subgroup under its community. A subgroup that is one of this
+/// account's chats opens it; one that is not joined is listed muted.
+fn subgroup_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    subgroup: &crate::model::CommunitySubgroup,
+) {
+    let width = ui.available_width();
+    let joined = app.chat(&subgroup.id);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
+    let sense = if joined.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(
+        rect,
+        egui::Id::new(("community-subgroup", subgroup.id.as_str())),
+        sense,
+    );
+    theme::reveal_focus(&response);
+    let title = if joined.is_some() {
+        app.chat_title_of(&subgroup.id)
+    } else {
+        subgroup.subject.clone()
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            joined.is_some() && ui.is_enabled(),
+            &title,
+        )
+    });
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let tint = if joined.is_some() {
+        palette.text
+    } else {
+        palette.dim
+    };
+    if joined.is_some() && (response.hovered() || response.has_focus()) {
+        ui.painter()
+            .rect_filled(rect, 6.0, palette.surface_hover.gamma_multiply(0.5));
+    }
+    theme::paint_icon(
+        ui,
+        Icon::Users,
+        Rect::from_center_size(pos2(rect.left() + 64.0, rect.center().y), Vec2::splat(36.0)),
+        16.0,
+        palette.secondary,
+    );
+    let subject = widgets::line(
+        ui,
+        &title,
+        theme::medium(13.5),
+        tint,
+        (width - 190.0).max(60.0),
+        1,
+    );
+    subject.paint(ui, pos2(rect.left() + 88.0, rect.top() + 13.0), tint);
+    let unread = joined.map_or(0, |chat| chat.unread);
+    if unread > 0 {
+        ui.painter().text(
+            pos2(rect.right() - 16.0, rect.top() + 22.0),
+            egui::Align2::RIGHT_CENTER,
+            unread.to_string(),
+            theme::medium(12.0),
+            palette.accent,
+        );
+    } else {
+        let badge = if subgroup.announcement {
+            Some(crate::i18n::gettext(app.locale, "Announcement").into_owned())
+        } else if subgroup.general {
+            Some(crate::i18n::gettext(app.locale, "General chat").into_owned())
+        } else if joined.is_none() {
+            Some(crate::i18n::gettext(app.locale, "Not a member").into_owned())
+        } else {
+            subgroup.participant_count.map(|count| count.to_string())
+        };
+        if let Some(badge) = badge {
+            ui.painter().text(
+                pos2(rect.right() - 16.0, rect.top() + 22.0),
+                egui::Align2::RIGHT_CENTER,
+                badge,
+                theme::regular(11.5),
+                palette.secondary,
+            );
+        }
+    }
+    if joined.is_some() && response.clicked() {
+        app.actions.push(Action::OpenChat(subgroup.id.clone()));
+    }
+}
+
 /// One starred message: where it is, when it was starred, and the message's own
 /// words inside a bubble drawn from its side and fill. Clicking opens its chat
 /// at the message; right-clicking the bubble opens the chat's own menu.
@@ -996,6 +1278,10 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     }
     if app.show_starred {
         starred_list(app, ui);
+        return;
+    }
+    if app.show_communities {
+        communities_list(app, ui);
         return;
     }
     if !app.search.trim().is_empty() {

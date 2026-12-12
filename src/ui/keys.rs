@@ -148,15 +148,17 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::FocusMessages,
             );
         }
-        // The rail's Chats, Calls, Status and Channels, by the digit's place
-        // on the keyboard: with Shift held, layouts report the digits as their
-        // symbols. Ctrl+1..9 without Shift open chats by their place in the list.
+        // The rail's Chats, Calls, Status, Channels and Communities, by the
+        // digit's place on the keyboard: with Shift held, layouts report the
+        // digits as their symbols. Ctrl+1..9 without Shift open chats by
+        // their place in the list.
         if app.is_linked() {
             match take_destination(input) {
                 Some(1) => actions.extend(super::rail::Destination::Chats.actions(app)),
                 Some(2) => actions.extend(super::rail::Destination::Calls.actions(app)),
                 Some(3) => actions.extend(super::rail::Destination::Status.actions(app)),
                 Some(4) => actions.extend(super::rail::Destination::Channels.actions(app)),
+                Some(5) => actions.extend(super::rail::Destination::Communities.actions(app)),
                 _ => {}
             }
         }
@@ -272,6 +274,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.push(Action::CancelSelection);
         } else if app.show_starred {
             actions.push(Action::ToggleStarred);
+        } else if app.show_communities {
+            actions.push(Action::ShowCommunities(false));
         } else if app.chat_search_visible() && app.chat_search_calendar {
             // The day filter first, then the pane it hangs from.
             app.chat_search_calendar = false;
@@ -619,10 +623,10 @@ fn take_chat_number(input: &mut egui::InputState) -> Option<usize> {
     number
 }
 
-/// Takes Ctrl+Shift+1 to Ctrl+Shift+4 (Cmd on macOS), the rail's Chats,
-/// Calls, Status and Channels, and says which. It goes by the key's place on
-/// the keyboard: with Shift held, each layout reports the digit as a symbol
-/// of its own.
+/// Takes Ctrl+Shift+1 to Ctrl+Shift+5 (Cmd on macOS), the rail's Chats,
+/// Calls, Status, Channels and Communities, and says which. It goes by the
+/// key's place on the keyboard: with Shift held, each layout reports the
+/// digit as a symbol of its own.
 fn take_destination(input: &mut egui::InputState) -> Option<u8> {
     let mut destination = None;
     input.events.retain(|event| {
@@ -641,6 +645,7 @@ fn take_destination(input: &mut egui::InputState) -> Option<u8> {
                 Key::Num2 => Some(2),
                 Key::Num3 => Some(3),
                 Key::Num4 => Some(4),
+                Key::Num5 => Some(5),
                 _ => None,
             };
             return destination.is_none();
@@ -1099,6 +1104,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+Shift+2", "Calls"),
     ("Ctrl+Shift+3", "Status"),
     ("Ctrl+Shift+4", "Channels"),
+    ("Ctrl+Shift+5", "Communities"),
     ("↑", "Edit the previous message (when the input is empty)"),
     ("Enter", "Send (Shift+Enter for a new line)"),
     (
@@ -2281,10 +2287,10 @@ mod tests {
         }
     }
 
-    /// Ctrl+Shift+1 to Ctrl+Shift+4 (Cmd on macOS) lead to the rail's
-    /// Chats, Calls, Status and Channels by where the digit sits, whatever
-    /// symbol the layout puts on it with Shift held; Ctrl+1 and Ctrl+2 still
-    /// open chats.
+    /// Ctrl+Shift+1 to Ctrl+Shift+5 (Cmd on macOS) lead to the rail's
+    /// Chats, Calls, Status, Channels and Communities by where the digit
+    /// sits, whatever symbol the layout puts on it with Shift held; Ctrl+1
+    /// and Ctrl+2 still open chats.
     #[test]
     fn shifted_digits_lead_to_the_chats_and_the_calls() {
         let (_root, mut app, ids) = app_with_chats(2);
@@ -2355,6 +2361,23 @@ mod tests {
                 Action::Open(Page::Chats),
                 Action::SetChatFilter(crate::model::ChatFilter::Channels)
             ]
+        );
+        // Shift+5 opens the Communities panel, from Calls or from Chats, and
+        // is not a toggle.
+        assert_eq!(
+            shifted(&mut app, Key::Num5, Key::Num5),
+            [Action::Open(Page::Chats), Action::ShowCommunities(true)]
+        );
+        app.page = Page::Chats;
+        app.show_communities = true;
+        assert!(
+            shifted(&mut app, Key::Num5, Key::Num5).is_empty(),
+            "Communities is not a toggle"
+        );
+        app.show_communities = false;
+        assert_eq!(
+            shifted(&mut app, Key::Num5, Key::Num5),
+            [Action::ShowCommunities(true)]
         );
     }
 

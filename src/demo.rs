@@ -3666,6 +3666,41 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             }
             // The chat list collapsed to avatars with unread badges.
             "nosidebar" | "rail" => app.sidebar_visible = false,
+            // The Communities panel with one fetched community.
+            "communities" => {
+                app.sidebar_visible = true;
+                app.show_communities = true;
+                app.communities = Some(Ok(vec![crate::model::CommunityEntry {
+                    id: "120363012345678901@g.us".into(),
+                    subject: "Rust Berlin".into(),
+                    participant_count: Some(128),
+                    subgroups: vec![
+                        crate::model::CommunitySubgroup {
+                            id: "120363011122233344@g.us".into(),
+                            subject: "Section 8 Berlin".into(),
+                            participant_count: Some(42),
+                            announcement: true,
+                            general: false,
+                        },
+                        crate::model::CommunitySubgroup {
+                            id: "120363098765432109@g.us".into(),
+                            subject: "Family".into(),
+                            participant_count: Some(9),
+                            announcement: false,
+                            general: true,
+                        },
+                        crate::model::CommunitySubgroup {
+                            id: "120363099988877766@g.us".into(),
+                            subject: "Chess Club".into(),
+                            participant_count: Some(17),
+                            announcement: false,
+                            general: false,
+                        },
+                    ],
+                }]));
+                app.communities_open
+                    .insert("120363012345678901@g.us".into());
+            }
             // A list wide enough for the whole chip row, which scrolls out of
             // sight at the default width.
             "wide" => app.settings.sidebar_width = 560.0,
@@ -22856,6 +22891,7 @@ mod tests {
                 Stop::Calls,
                 Stop::Status,
                 Stop::RailChannels,
+                Stop::Communities,
                 Stop::Starred,
                 Stop::Archived,
                 Stop::Locked,
@@ -22975,6 +23011,7 @@ mod tests {
                         Stop::Calls,
                         Stop::Status,
                         Stop::RailChannels,
+                        Stop::Communities,
                         Stop::Starred,
                         Stop::Archived,
                         Stop::Locked,
@@ -25720,6 +25757,7 @@ mod rail_tests {
                 Destination::Calls,
                 Destination::Status,
                 Destination::Channels,
+                Destination::Communities,
             ]
             .map(|destination| destination_rect(&ctx, destination));
             let starred = destination_rect(&ctx, Destination::Starred);
@@ -25747,7 +25785,7 @@ mod rail_tests {
                 "{macos}: Starred directly above the next bottom button: {starred:?} {below:?}"
             );
             assert!(
-                starred.top() > top[3].bottom() + 100.0,
+                starred.top() > top[4].bottom() + 100.0,
                 "{macos}: at the foot"
             );
             assert_eq!(starred.size(), egui::vec2(36.0, 36.0));
@@ -25789,13 +25827,15 @@ mod rail_tests {
             let calls = destination_rect(&ctx, Destination::Calls);
             let status = destination_rect(&ctx, Destination::Status);
             let channels = destination_rect(&ctx, Destination::Channels);
+            let communities = destination_rect(&ctx, Destination::Communities);
             let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
-            assert!(rail.contains_rect(show) && show.top() >= channels.bottom());
+            assert!(rail.contains_rect(show) && show.top() >= communities.bottom());
             // Nothing the list's toggle leaves in place moves.
             assert_eq!(chats, top[0], "{macos}: Chats stays put");
             assert_eq!(calls, top[1], "{macos}: Calls stays put");
             assert_eq!(status, top[2], "{macos}: Status stays put");
             assert_eq!(channels, top[3], "{macos}: Channels stays put");
+            assert_eq!(communities, top[4], "{macos}: Communities stays put");
             assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
             assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
             let first = app.visible_chats()[0].id.clone();
@@ -25883,6 +25923,70 @@ mod rail_tests {
         }
     }
 
+    #[test]
+    fn communities_destination_opens_its_panel_and_a_subgroup() {
+        use crate::model::{CommunityEntry, CommunitySubgroup};
+
+        for page in ["chat", "rail"] {
+            let (mut app, ctx) = open(page, false);
+            // The fetched state a live account would have: Rust Berlin with
+            // its joined announcement subgroup.
+            app.communities = Some(Ok(vec![CommunityEntry {
+                id: "120363012345678901@g.us".into(),
+                subject: "Rust Berlin".into(),
+                participant_count: Some(128),
+                subgroups: vec![CommunitySubgroup {
+                    id: "120363011122233344@g.us".into(),
+                    subject: "Section 8 Berlin".into(),
+                    participant_count: Some(42),
+                    announcement: true,
+                    general: false,
+                }],
+            }]));
+            let communities = destination_rect(&ctx, Destination::Communities).center();
+            click(&mut app, &ctx, 1180.0, communities);
+            assert!(app.show_communities, "{page}: the panel replaces the list");
+            assert!(app.sidebar_visible, "{page}: the list is back");
+            assert!(Destination::Communities.lit(&app));
+            assert!(!Destination::Chats.lit(&app));
+            let texts = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+            assert!(
+                texts.iter().any(|text| text == "Communities"),
+                "{page}: {texts:?}"
+            );
+            assert!(texts.iter().any(|text| text == "Rust Berlin"));
+            // Expand the community, then open its announcement subgroup.
+            let row = ctx
+                .read_response(egui::Id::new(("community-row", "120363012345678901@g.us")))
+                .expect("the community row")
+                .rect;
+            click(&mut app, &ctx, 1180.0, row.center());
+            assert!(
+                app.communities_open.contains("120363012345678901@g.us"),
+                "{page}: expanded"
+            );
+            frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+            let subgroup = ctx
+                .read_response(egui::Id::new((
+                    "community-subgroup",
+                    "120363011122233344@g.us",
+                )))
+                .expect("the subgroup row")
+                .rect;
+            click(&mut app, &ctx, 1180.0, subgroup.center());
+            assert_eq!(
+                app.open_chat.as_deref(),
+                Some("120363011122233344@g.us"),
+                "{page}: the subgroup's chat opens"
+            );
+            // Back through the rail's Chats leaves the panel.
+            let chats = destination_rect(&ctx, Destination::Chats).center();
+            click(&mut app, &ctx, 1180.0, chats);
+            assert!(!app.show_communities, "{page}: Chats leaves Communities");
+            assert!(Destination::Chats.lit(&app));
+        }
+    }
+
     /// With the list shown, the lights sit in its header's row and there is
     /// no strip; in full screen there are no lights and no strip either.
     #[test]
@@ -25931,6 +26035,7 @@ mod rail_tests {
                         Stop::Calls,
                         Stop::Status,
                         Stop::RailChannels,
+                        Stop::Communities,
                         Stop::Starred,
                         Stop::Archived,
                         Stop::Locked,

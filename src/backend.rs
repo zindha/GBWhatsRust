@@ -1381,6 +1381,8 @@ pub enum Command {
     },
     /// Forces a fresh metadata fetch for a group chat.
     RefreshGroupInfo(ChatId),
+    /// Fetches the communities the account participates in, with subgroups.
+    FetchCommunities,
 }
 
 #[derive(Debug)]
@@ -1886,6 +1888,11 @@ pub enum Event {
         participant: ChatId,
         approve: bool,
         result: Result<(), String>,
+    },
+    /// The communities the account participates in, with their subgroups,
+    /// or why fetching them failed.
+    Communities {
+        result: Result<Vec<crate::model::CommunityEntry>, String>,
     },
     /// Result of bulk promoting, demoting, or removing group members.
     GroupMembersChanged {

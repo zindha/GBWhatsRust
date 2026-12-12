@@ -39,6 +39,7 @@ pub enum Stop {
     Calls,
     Status,
     RailChannels,
+    Communities,
     Starred,
     Archived,
     Locked,

@@ -350,6 +350,33 @@ pub struct GroupJoinRequest {
     pub request_method: Option<String>,
 }
 
+/// One community the account participates in: the parent group and the
+/// subgroups linked under it, as fetched for the Communities panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommunityEntry {
+    /// The parent group's chat id.
+    pub id: ChatId,
+    pub subject: String,
+    /// The parent's participant count, when the server reported one.
+    pub participant_count: Option<u32>,
+    /// Linked subgroups, announcement first, then general, then by name.
+    pub subgroups: Vec<CommunitySubgroup>,
+}
+
+/// One group linked under a community.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommunitySubgroup {
+    /// The subgroup's chat id.
+    pub id: ChatId,
+    pub subject: String,
+    /// The subgroup's participant count, when the server reported one.
+    pub participant_count: Option<u32>,
+    /// Whether this is the community's announcement subgroup.
+    pub announcement: bool,
+    /// Whether this is the community's general chat subgroup.
+    pub general: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LastMessage {
     pub from_me: bool,
@@ -3482,6 +3509,10 @@ pub enum Action {
     ShowArchived(bool),
     /// Shows or hides the starred messages in the left panel.
     ToggleStarred,
+    /// Shows or leaves the communities panel in the left panel.
+    ShowCommunities(bool),
+    /// Fetches the account's communities and their subgroups again.
+    FetchCommunities,
     /// Mutes (`true`) or unmutes every followed channel.
     MuteAllChannels(bool),
     /// Joins the group of the invite being previewed.

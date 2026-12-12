@@ -157,6 +157,34 @@ passed from a fixture or demo run.
 - [ ] Sending immediately after relaunch works (first message after restart
   reaches `sent`, no uncertain state).
 
+## K. Communities (live — deferred to the home session)
+
+Implemented offline (rail destination, fetch, panel, tests) but only
+verifiable live. Needs an account that participates in at least one
+community; if this account has none, note that and skip to the join check.
+
+- [ ] Rail **Communities** button (and Ctrl+Shift+5): panel replaces the
+  list, header reads "Communities", button lights; Back button, Escape and
+  the rail's Chats button all leave it.
+- [ ] First open shows the loading state, then this account's communities
+  with correct names and participant counts (spot-check against the phone).
+- [ ] Expanding a community lists its subgroups: announcement subgroup
+  first with its badge, general chat badged, others by name; counts match
+  the phone.
+- [ ] Opening a joined subgroup opens that group chat (messages load,
+  sending works); opening the announcement subgroup shows its read-only
+  state for non-admins correctly.
+- [ ] A subgroup this account has not joined shows "Not a member" and does
+  not open.
+- [ ] Unread badge on the rail Communities button matches the total unread
+  across joined subgroups; reading a subgroup clears its share.
+- [ ] Retry after a forced failure (e.g. DND on, then open Communities):
+  error state appears, Retry recovers when DND is off.
+- [ ] If the phone joins a new community/group while the app is open,
+  Retry/refresh shows it without restarting the app.
+- [ ] Narrow window: list shows rail + Communities; opening a subgroup
+  slides to the chat and Back returns to the panel.
+
 ## Results
 
 | Section | Pass | Fail | Blocked | Defects |
@@ -170,6 +198,7 @@ passed from a fixture or demo run.
 | G | | | | |
 | H | | | | |
 | I | | | | |
+| K | | | | |
 
 Defects found (one line each: section, what happened, expected vs actual):
 

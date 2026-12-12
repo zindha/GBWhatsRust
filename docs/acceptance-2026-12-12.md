@@ -25,9 +25,9 @@ passed from a fixture or demo run.
 
 - [ ] Release executable: `target\plus-base\release\gbwhatsrust-native.exe`
 - [ ] SHA-256: `A70AD65DE03BC08E32B1A25345D5A02185D46583AF205E9941FACD1AC1933482`
-- [ ] Git commit: `19427a4` (plus acceptance commits)
-- [ ] Profile used: ______________  (existing linked profile / isolated `--data-dir` path)
-- [ ] Date/time started: ______________
+- [x] Git commit: `19427a4` (plus acceptance commits, head `2e592fc` at pass start)
+- [x] Profile used: existing linked profile (`%APPDATA%\WhatsRust\WhatsRust-Plus`), chosen 2026-12-12
+- [x] Date/time started: 2026-12-12
 - [ ] Peer for calls/group tests (first name only): ______________
 
 ## A. Session, sync and identity

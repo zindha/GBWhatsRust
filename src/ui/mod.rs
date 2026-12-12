@@ -31,6 +31,7 @@ pub mod picker;
 pub mod polls;
 pub mod rail;
 pub mod settings;
+pub mod status_viewer;
 pub mod update;
 mod voice_bar;
 pub mod widgets;
@@ -122,6 +123,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     dialogs::show(app, ctx);
     image_preview::show(app, ctx);
     image_preview::show_sticker(app, ctx);
+    status_viewer::show(app, ctx);
     call::show(app, ctx);
     image_editor::show(app, ctx);
     overlay::finish(ctx);

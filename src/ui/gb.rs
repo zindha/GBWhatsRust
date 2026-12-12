@@ -2316,6 +2316,21 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                                             .push(Action::GbMarkStatusViewed(entry.id.clone()));
                                     }
                                 }
+                                if theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Play),
+                                    &gettext(locale, "Open"),
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    app.gb.status_selected = Some(entry.id.clone());
+                                    app.actions
+                                        .push(Action::GbMarkStatusViewed(entry.id.clone()));
+                                    app.status_viewer =
+                                        crate::gb::StatusViewer::open(&statuses, &entry.id);
+                                }
                                 if let Some(path) = &entry.media_path {
                                     if theme::soft_button(
                                         ui,

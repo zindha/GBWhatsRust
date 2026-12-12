@@ -87,6 +87,98 @@ pub struct StatusEntry {
     pub viewed: bool,
 }
 
+/// A status being viewed full-screen: which author's statuses are being
+/// stepped through, and the position among that author's entries in the
+/// captured list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusViewer {
+    pub sender: String,
+    /// Position among the author's entries, in captured order.
+    pub index: usize,
+    /// Entry the viewer last marked viewed, so showing an entry sends its
+    /// viewed receipt once.
+    pub marked: Option<String>,
+}
+
+impl StatusViewer {
+    /// Opens the viewer at `entry_id`'s entry among its author's statuses.
+    pub fn open(statuses: &[StatusEntry], entry_id: &str) -> Option<Self> {
+        let entry = statuses.iter().find(|entry| entry.id == entry_id)?;
+        let index = statuses
+            .iter()
+            .filter(|candidate| candidate.sender == entry.sender)
+            .position(|candidate| candidate.id == entry_id)?;
+        Some(Self {
+            sender: entry.sender.clone(),
+            index,
+            marked: None,
+        })
+    }
+
+    /// The entry now showing, clamped to the author's last entry if the
+    /// captured list shrank under the viewer.
+    pub fn current<'a>(&self, statuses: &'a [StatusEntry]) -> Option<&'a StatusEntry> {
+        let own: Vec<&StatusEntry> = statuses
+            .iter()
+            .filter(|entry| entry.sender == self.sender)
+            .collect();
+        let index = self.index.min(own.len().saturating_sub(1));
+        own.get(index).copied()
+    }
+
+    /// The author's entries now showing rounds, for the viewer's progress
+    /// segments: how many entries the author has and which one is showing.
+    pub fn segments(&self, statuses: &[StatusEntry]) -> (usize, usize) {
+        let count = statuses
+            .iter()
+            .filter(|entry| entry.sender == self.sender)
+            .count();
+        let index = self.index.min(count.saturating_sub(1));
+        (count, index)
+    }
+
+    /// Moves one entry forward (`delta > 0`) or back through every author's
+    /// statuses in captured order. Returns false at either end, leaving the
+    /// viewer where it was.
+    pub fn step(&mut self, statuses: &[StatusEntry], delta: i32) -> bool {
+        let flat = flattened(statuses);
+        let Some(current) = self.current(statuses) else {
+            return false;
+        };
+        let Some(position) = flat.iter().position(|entry| entry.id == current.id) else {
+            return false;
+        };
+        let next = position as i32 + delta;
+        if next < 0 || next as usize >= flat.len() {
+            return false;
+        }
+        let entry = flat[next as usize];
+        self.sender = entry.sender.clone();
+        self.index = statuses
+            .iter()
+            .filter(|candidate| candidate.sender == entry.sender)
+            .position(|candidate| candidate.id == entry.id)
+            .unwrap_or(0);
+        true
+    }
+}
+
+/// Every captured status grouped by author, authors in first-appearance
+/// order: the order the viewer steps through.
+fn flattened(statuses: &[StatusEntry]) -> Vec<&StatusEntry> {
+    let mut authors: Vec<&str> = Vec::new();
+    for entry in statuses {
+        if !authors.contains(&entry.sender.as_str()) {
+            authors.push(entry.sender.as_str());
+        }
+    }
+    let mut flat = Vec::with_capacity(statuses.len());
+    for author in authors {
+        flat.extend(statuses.iter().filter(|entry| entry.sender == author));
+    }
+    flat
+}
+
 /// Companion pairing identity used when View-Once compatibility mode is enabled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2480,5 +2572,38 @@ mod tests {
 
         settings.dnd_mode = true;
         assert!(!settings.worker_config().effective_always_online());
+    }
+
+    #[test]
+    fn status_viewer_steps_through_authors_in_captured_order() {
+        let entry = |id: &str, sender: &str| StatusEntry {
+            id: id.into(),
+            sender: sender.into(),
+            sender_name: None,
+            timestamp: 1,
+            kind: StatusKind::Text,
+            text: Some(id.into()),
+            media_path: None,
+            mime: None,
+            deleted_by_sender: false,
+            viewed: false,
+        };
+        let statuses = vec![entry("a1", "ada"), entry("a2", "ada"), entry("g1", "grace")];
+        let mut viewer = StatusViewer::open(&statuses, "a1").expect("a1 opens");
+        assert_eq!(viewer.current(&statuses).unwrap().id, "a1");
+        assert_eq!(viewer.segments(&statuses), (2, 0));
+        assert!(viewer.step(&statuses, 1));
+        assert_eq!(viewer.current(&statuses).unwrap().id, "a2");
+        assert!(viewer.step(&statuses, 1));
+        assert_eq!(viewer.current(&statuses).unwrap().id, "g1");
+        assert_eq!(viewer.segments(&statuses), (1, 0));
+        assert!(!viewer.step(&statuses, 1), "past the last status stays put");
+        assert_eq!(viewer.current(&statuses).unwrap().id, "g1");
+        assert!(viewer.step(&statuses, -1));
+        assert_eq!(viewer.current(&statuses).unwrap().id, "a2");
+        assert!(viewer.step(&statuses, -1));
+        assert_eq!(viewer.current(&statuses).unwrap().id, "a1");
+        assert!(!viewer.step(&statuses, -1), "before the first stays put");
+        assert!(StatusViewer::open(&statuses, "missing").is_none());
     }
 }

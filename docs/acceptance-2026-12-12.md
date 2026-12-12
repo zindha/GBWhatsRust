@@ -133,6 +133,11 @@ passed from a fixture or demo run.
 - [ ] Unread badge on the rail Channels button appears/clears correctly.
 - [ ] Leave the channel from desktop (or phone), confirm it disappears from
   the filtered list; rejoin from the phone and confirm it returns.
+- [ ] Join by invite: with no channels followed, the Channels header's Join
+  button opens the dialog; pasting a real channel invite link joins it,
+  the dialog closes, and the channel opens in its chat. A bogus link shows
+  an error and sends nothing. (Leaving a channel from desktop is not
+  wired yet — leave from the phone for this pass.)
 - [ ] Sidebar hidden (Ctrl+B): Status/Channels stay in the rail above the
   avatar column and keep working.
 

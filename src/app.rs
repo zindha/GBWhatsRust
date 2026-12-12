@@ -573,6 +573,10 @@ pub struct App {
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
     pub new_chat_search: String,
+    /// Invite link typed in the Join channel dialog.
+    pub join_channel_text: String,
+    /// Whether a channel join is in flight from the dialog.
+    pub join_channel_pending: bool,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -677,6 +681,8 @@ pub struct App {
     pauses_media: bool,
     /// Image currently shown in the native preview.
     pub image_preview: Option<PreviewState>,
+    /// Status being viewed full-screen, if any.
+    pub status_viewer: Option<crate::gb::StatusViewer>,
     /// The motion photo whose clip plays over it: its chat and message.
     pub motion_playing: Option<(ChatId, String)>,
     /// Sticker currently shown large.
@@ -1677,6 +1683,8 @@ impl App {
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
             new_chat_search: String::new(),
+            join_channel_text: String::new(),
+            join_channel_pending: false,
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -1725,6 +1733,7 @@ impl App {
             media_hold: None,
             pauses_media: false,
             image_preview: None,
+            status_viewer: None,
             motion_playing: None,
             sticker_view: None,
             viewer_media: Vec::new(),
@@ -5587,6 +5596,26 @@ impl App {
             Event::Communities { result } => {
                 self.account_mut().communities_loading = false;
                 self.account_mut().communities = Some(result);
+            }
+            Event::ChannelJoined { result } => {
+                self.join_channel_pending = false;
+                match result {
+                    Ok(answer) => {
+                        if live {
+                            self.join_channel_text.clear();
+                            if self.dialog == Some(Dialog::JoinChannel) {
+                                self.dialog = None;
+                            }
+                            self.chat_filter = crate::model::ChatFilter::Channels;
+                            self.actions.push(Action::OpenChat(answer.id));
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
             }
             Event::GroupJoinRequestHandled {
                 chat,
@@ -11318,6 +11347,23 @@ impl App {
                     } else if let Some(invite) = self.invite.as_mut() {
                         invite.state = InviteState::Joining(info);
                         self.backend.send(Command::JoinInvite(code));
+                    }
+                }
+            }
+            Action::JoinChannel => {
+                if !self.join_channel_pending {
+                    match crate::safety::channel_invite_code(&self.join_channel_text) {
+                        Some(code) => {
+                            self.join_channel_pending = true;
+                            self.backend.send(Command::JoinChannel(code));
+                        }
+                        None => self.toast_error(
+                            crate::i18n::gettext(
+                                self.locale,
+                                "Paste a channel invite link, like https://whatsapp.com/channel/…",
+                            )
+                            .into_owned(),
+                        ),
                     }
                 }
             }
@@ -22251,6 +22297,29 @@ mod tests {
         ));
         // A second click while joining sends nothing more.
         app.apply(Action::JoinGroup, &ctx);
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn joining_a_channel_by_invite_sends_the_code_once() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        // Not an invite link: nothing is sent.
+        app.join_channel_text = "not a link".into();
+        app.apply(Action::JoinChannel, &ctx);
+        assert!(commands.try_recv().is_err());
+        assert!(!app.join_channel_pending);
+        app.join_channel_text = "https://whatsapp.com/channel/AbCdEf1234567890GhIj".into();
+        app.apply(Action::JoinChannel, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::JoinChannel(code)) if code == "AbCdEf1234567890GhIj"
+        ));
+        assert!(app.join_channel_pending);
+        // A second click while joining sends nothing more.
+        app.apply(Action::JoinChannel, &ctx);
         assert!(commands.try_recv().is_err());
     }
 

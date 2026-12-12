@@ -48,9 +48,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     desired.min((ui.ctx().content_rect().width() - 48.0).max(260.0))
                 }
                 Dialog::ConfirmLockChat(_) => 380.0,
-                Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
-                    380.0
-                }
+                Dialog::ConfirmDeleteChat(_)
+                | Dialog::JoinGroup
+                | Dialog::JoinChannel
+                | Dialog::ConfirmStartOver => 380.0,
                 Dialog::ConfirmClearChat(_) => 380.0,
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
@@ -136,6 +137,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::Forward { chat, messages } => forward(app, ui, &chat, &messages),
                 Dialog::JoinGroup => join_group(app, ui),
+                Dialog::JoinChannel => join_channel(app, ui),
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
                 Dialog::StickerPack => sticker_pack(app, ui),
                 Dialog::StickerMaker => sticker_maker(app, ui),
@@ -1478,6 +1480,68 @@ fn join_group(app: &mut App, ui: &mut egui::Ui) {
             });
             if join.inner.clicked() {
                 app.actions.push(Action::JoinGroup);
+            }
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Cancel"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
+/// Joins a channel by its invite link, pasted into the dialog's one field.
+fn join_channel(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Join a channel"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "Paste a channel invite link to follow that channel. Channels are read-only here; leave one any time from your phone.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(6.0);
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut app.join_channel_text)
+            .hint_text("https://whatsapp.com/channel/…")
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    if response.lost_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && !app.join_channel_pending
+    {
+        app.actions.push(Action::JoinChannel);
+    }
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let joining = app.join_channel_pending;
+            let label = if joining {
+                crate::i18n::gettext(app.locale, "Joining…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Join channel").into_owned()
+            };
+            let join = ui
+                .add_enabled_ui(!joining && !app.join_channel_text.trim().is_empty(), |ui| {
+                    theme::pill_button(ui, &palette, &label, true)
+                });
+            if join.inner.clicked() {
+                app.actions.push(Action::JoinChannel);
             }
             if theme::pill_button(
                 ui,

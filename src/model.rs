@@ -377,6 +377,14 @@ pub struct CommunitySubgroup {
     pub general: bool,
 }
 
+/// A channel joined by invite, as the worker answers it: the chat to open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelJoinAnswer {
+    pub id: ChatId,
+    pub name: String,
+    pub description: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LastMessage {
     pub from_me: bool,
@@ -2772,6 +2780,8 @@ pub enum Dialog {
     },
     /// Previews a group invite link before joining.
     JoinGroup,
+    /// Joins a channel by its invite link.
+    JoinChannel,
     /// Confirms setting aside an archive whose key is gone.
     ConfirmStartOver,
     /// The stickers of a pack shared in a chat, with a button to add it.
@@ -3517,6 +3527,8 @@ pub enum Action {
     MuteAllChannels(bool),
     /// Joins the group of the invite being previewed.
     JoinGroup,
+    /// Joins the channel whose invite link is in the join dialog.
+    JoinChannel,
     /// Gives the New chat dialog's contacts check boxes, to make a group.
     StartNewGroup,
     /// Picks someone for the new group, or lets them go.

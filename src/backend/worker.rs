@@ -10106,6 +10106,36 @@ impl Worker {
                 });
                 self.emit(Event::InviteJoined { code, result });
             }
+            Command::JoinChannel(code) => {
+                let Some(client) = self.client.clone() else {
+                    self.emit(Event::ChannelJoined {
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = async {
+                        let metadata = client.newsletter().get_metadata_by_invite(&code).await?;
+                        let joined = client.newsletter().join(&metadata.jid).await?;
+                        Ok::<_, whatsapp_rust::NewsletterError>(crate::model::ChannelJoinAnswer {
+                            id: joined.jid.to_string(),
+                            name: joined.name,
+                            description: joined.description.unwrap_or_default(),
+                        })
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelJoined { result });
+                });
+            }
+            Command::ChannelJoined { result } => {
+                let result = result.inspect(|answer| {
+                    self.ensure_chat(&answer.id, Some(&answer.name));
+                    self.emit_chat(&answer.id);
+                });
+                self.emit(Event::ChannelJoined { result });
+            }
             Command::InspectUpdate => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();

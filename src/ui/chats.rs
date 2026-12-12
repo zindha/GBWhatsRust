@@ -365,6 +365,8 @@ enum HeaderButton {
     NewChat,
     NewCall,
     HideList,
+    /// Join a channel by invite, in place of New chat on the Channels list.
+    JoinChannel,
 }
 
 /// The size of the header buttons' icons.
@@ -398,6 +400,19 @@ fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     let calls = app.page == Page::Calls;
     if (calls && app.new_call) || (!calls && (app.show_starred || app.show_communities)) {
         return Vec::new();
+    }
+    if !calls
+        && app.chat_filter == ChatFilter::Channels
+        && app.label_filter.is_none()
+        && !app.show_archived
+        && !app.locked_folder_open()
+    {
+        // On the Channels list, joining by invite takes New chat's place.
+        let mut buttons = vec![HeaderButton::JoinChannel];
+        if !super::narrow(ctx) {
+            buttons.push(HeaderButton::HideList);
+        }
+        return buttons;
     }
     header_buttons(ctx, calls)
 }
@@ -455,6 +470,21 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                 .clicked()
                 {
                     app.actions.push(Action::ToggleSidebar);
+                }
+            }
+            HeaderButton::JoinChannel => {
+                if theme::icon_button(
+                    ui,
+                    Icon::Megaphone,
+                    HEADER_ICON,
+                    palette.secondary,
+                    palette.text,
+                    crate::i18n::gettext(app.locale, "Join channel").as_ref(),
+                )
+                .tab_stop(Stop::NewChat)
+                .clicked()
+                {
+                    app.actions.push(Action::ShowDialog(Dialog::JoinChannel));
                 }
             }
         }
@@ -1306,7 +1336,12 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
                 }
                 _ => "No groups",
             };
-            (title, "Choose All to see every chat.")
+            let body = if app.chat_filter == ChatFilter::Channels && app.label_filter.is_none() {
+                "Use Join channel above to follow a channel by its invite link."
+            } else {
+                "Choose All to see every chat."
+            };
+            (title, body)
         } else if app.syncing {
             ("Loading your chats", "Receiving history from your phone.")
         } else {

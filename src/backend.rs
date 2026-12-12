@@ -1201,6 +1201,12 @@ pub enum Command {
         code: String,
         result: Result<(ChatId, bool), String>,
     },
+    /// Joins the channel behind an invite code.
+    JoinChannel(String),
+    /// Internal result of joining a channel through an invite.
+    ChannelJoined {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
     /// Ask GitHub whether a newer release exists.
     CheckForUpdates,
     InspectUpdate,
@@ -1720,6 +1726,10 @@ pub enum Event {
     InviteJoined {
         code: String,
         result: Result<(ChatId, bool), String>,
+    },
+    /// Joining a channel through an invite finished.
+    ChannelJoined {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
     },
     /// A picture picked for a group being created, staged as a JPEG.
     NewGroupPicture(Result<std::path::PathBuf, String>),

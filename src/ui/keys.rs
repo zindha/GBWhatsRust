@@ -28,6 +28,10 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         sticker_view_keys(app, ctx);
         return;
     }
+    if app.status_viewer.is_some() {
+        status_viewer_keys(app, ctx);
+        return;
+    }
     let editing_text = ctx.text_edit_focused();
     let find = find_action(app);
     let archive = archive_action(app);
@@ -588,6 +592,29 @@ fn take_delete(input: &mut egui::InputState, modifiers: Modifiers) -> bool {
         !cut
     });
     taken
+}
+
+/// The status viewer's keys: arrows and Space step through statuses (past
+/// the last one closes it, as on the phone), Escape closes it.
+fn status_viewer_keys(app: &mut App, ctx: &egui::Context) {
+    let statuses = app.gb.statuses.clone();
+    let Some(mut viewer) = app.status_viewer.clone() else {
+        return;
+    };
+    if ctx.input_mut(|input| take_plain(input, Key::Escape)) {
+        app.status_viewer = None;
+    } else if ctx.input_mut(|input| take_plain(input, Key::ArrowRight))
+        || ctx.input_mut(|input| take_plain(input, Key::Space))
+    {
+        if viewer.step(&statuses, 1) {
+            app.status_viewer = Some(viewer);
+        } else {
+            app.status_viewer = None;
+        }
+    } else if ctx.input_mut(|input| take_plain(input, Key::ArrowLeft)) && viewer.step(&statuses, -1)
+    {
+        app.status_viewer = Some(viewer);
+    }
 }
 
 /// Takes an exact Command/Ctrl+1..9 press, leaving modified number keys alone.

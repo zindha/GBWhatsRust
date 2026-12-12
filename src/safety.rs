@@ -144,6 +144,47 @@ fn is_valid_group_invite_code(code: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric())
 }
 
+/// The code of a WhatsApp channel invite link such as
+/// `https://whatsapp.com/channel/AbCd123XyZ`, or a bare channel code.
+/// Channel codes share the group codes' alphabet and length window.
+pub fn channel_invite_code(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if is_valid_group_invite_code(trimmed) {
+        return Some(trimmed.to_owned());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let url_to_parse = if lower.starts_with("whatsapp.com/")
+        || lower.starts_with("www.whatsapp.com/")
+        || lower.starts_with("whatsapp.net/")
+        || lower.starts_with("www.whatsapp.net/")
+    {
+        format!("https://{trimmed}")
+    } else {
+        trimmed.to_owned()
+    };
+    let url = reqwest::Url::parse(&url_to_parse).ok()?;
+    if !matches!(url.scheme(), "https") {
+        return None;
+    }
+    let host = url.host_str()?;
+    if !host.eq_ignore_ascii_case("whatsapp.com")
+        && !host.eq_ignore_ascii_case("www.whatsapp.com")
+        && !host.eq_ignore_ascii_case("whatsapp.net")
+        && !host.eq_ignore_ascii_case("www.whatsapp.net")
+    {
+        return None;
+    }
+    let mut segments = url.path_segments()?.filter(|segment| !segment.is_empty());
+    if segments.next()? != "channel" {
+        return None;
+    }
+    let code = segments.next()?;
+    (segments.next().is_none() && is_valid_group_invite_code(code)).then(|| code.to_owned())
+}
+
 /// A WhatsApp call link such as `https://call.whatsapp.com/voice/AbCd123`:
 /// its token, and whether it is a video call's (`/video/`) rather than a
 /// voice call's (`/voice/`, or `/audio/` as whatsapp-rust writes it).
@@ -394,6 +435,29 @@ mod tests {
             "file.unknown",
         ] {
             assert!(!can_open_attachment(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn channel_invite_links_yield_their_code() {
+        let code = "AbCdEf1234567890GhIj";
+        for link in [
+            format!("https://whatsapp.com/channel/{code}"),
+            format!("https://www.whatsapp.com/channel/{code}?utm_source=x"),
+            format!("whatsapp.com/channel/{code}"),
+            code.to_owned(),
+        ] {
+            assert_eq!(channel_invite_code(&link).as_deref(), Some(code), "{link}");
+        }
+        for link in [
+            "https://chat.whatsapp.com/AbCdEf1234567890XyZ",
+            "https://whatsapp.com/channel/",
+            "https://whatsapp.com/channel/short",
+            "https://example.com/channel/AbCdEf1234567890GhIj",
+            "https://whatsapp.com/channel/AbCdEf1234567890GhIj/extra",
+            "",
+        ] {
+            assert_eq!(channel_invite_code(link), None, "{link}");
         }
     }
 }

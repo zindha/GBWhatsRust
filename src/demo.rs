@@ -3701,6 +3701,47 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.communities_open
                     .insert("120363012345678901@g.us".into());
             }
+            // The Channels list with nothing followed, for the join button.
+            "channels" => {
+                app.sidebar_visible = true;
+                app.chat_filter = crate::model::ChatFilter::Channels;
+                for chat in &mut app.chats {
+                    if chat.is_channel() {
+                        chat.archived = true;
+                    }
+                }
+            }
+            // The full-screen status viewer on its first sample status.
+            "statusviewer" => {
+                app.gb.statuses = vec![
+                    crate::gb::StatusEntry {
+                        id: "status-demo-1".into(),
+                        sender: "14155550199@s.whatsapp.net".into(),
+                        sender_name: Some("Ada Lovelace".into()),
+                        timestamp: 1734000000,
+                        kind: crate::gb::StatusKind::Text,
+                        text: Some("Shipping the Communities panel today.".into()),
+                        media_path: None,
+                        mime: None,
+                        deleted_by_sender: false,
+                        viewed: false,
+                    },
+                    crate::gb::StatusEntry {
+                        id: "status-demo-2".into(),
+                        sender: "14155550199@s.whatsapp.net".into(),
+                        sender_name: Some("Ada Lovelace".into()),
+                        timestamp: 1734000600,
+                        kind: crate::gb::StatusKind::Text,
+                        text: Some("Second update, still here.".into()),
+                        media_path: None,
+                        mime: None,
+                        deleted_by_sender: false,
+                        viewed: false,
+                    },
+                ];
+                app.status_viewer =
+                    crate::gb::StatusViewer::open(&app.gb.statuses, "status-demo-1");
+            }
             // A list wide enough for the whole chip row, which scrolls out of
             // sight at the default width.
             "wide" => app.settings.sidebar_width = 560.0,
@@ -25985,6 +26026,45 @@ mod rail_tests {
             assert!(!app.show_communities, "{page}: Chats leaves Communities");
             assert!(Destination::Chats.lit(&app));
         }
+    }
+
+    #[test]
+    fn the_channels_header_button_opens_join_by_invite() {
+        let (mut app, ctx) = open("channels", false);
+        assert_eq!(app.chat_filter, crate::model::ChatFilter::Channels);
+        assert!(
+            app.visible_chats().is_empty(),
+            "nothing is followed on this page"
+        );
+        let join = stop_rect(&ctx, Stop::NewChat).expect("the join button");
+        click(&mut app, &ctx, 1180.0, join.center());
+        assert_eq!(app.dialog, Some(Dialog::JoinChannel));
+    }
+
+    #[test]
+    fn the_status_viewer_steps_and_closes() {
+        let (mut app, ctx) = open("statusviewer", false);
+        let current = |app: &App| {
+            app.status_viewer
+                .as_ref()
+                .and_then(|viewer| viewer.current(&app.gb.statuses))
+                .map(|entry| entry.id.clone())
+        };
+        assert_eq!(current(&app).as_deref(), Some("status-demo-1"));
+        let key = |key: egui::Key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, &ctx, 1180.0, vec![key(egui::Key::ArrowRight)]);
+        assert_eq!(current(&app).as_deref(), Some("status-demo-2"));
+        frame(&mut app, &ctx, 1180.0, vec![key(egui::Key::ArrowRight)]);
+        assert!(app.status_viewer.is_none(), "past the last status closes");
+        app.status_viewer = crate::gb::StatusViewer::open(&app.gb.statuses, "status-demo-2");
+        frame(&mut app, &ctx, 1180.0, vec![escape()]);
+        assert!(app.status_viewer.is_none(), "Escape closes");
     }
 
     /// With the list shown, the lights sit in its header's row and there is

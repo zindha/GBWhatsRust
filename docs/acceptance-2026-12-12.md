@@ -121,10 +121,11 @@ passed from a fixture or demo run.
 - [ ] Publish a photo status; check audience/quality on the phone, then
   delete it.
 - [ ] Unviewed-status badge on the rail Status button clears after viewing.
-- [ ] Immersive viewer (Open on a status row): segments, ←/→/Space/Escape
-  and click zones step between statuses and authors; stepping past the
-  last closes it. A typed reply sends to the author and opens their chat;
-  stepping to another author clears a half-typed reply.
+- [ ] Immersive viewer (Open on a status row): full-height media with
+  animated progress segments that auto-advance (hold to pause);
+  ←/→/Space/Escape and edge taps step between statuses and authors;
+  stepping past the last closes it. A typed reply sends to the author and
+  opens their chat; stepping to another author clears a half-typed reply.
 
 ## G. Channels (includes today's rail work)
 

@@ -90,7 +90,7 @@ pub struct StatusEntry {
 /// A status being viewed full-screen: which author's statuses are being
 /// stepped through, and the position among that author's entries in the
 /// captured list.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StatusViewer {
     pub sender: String,
     /// Position among the author's entries, in captured order.
@@ -98,6 +98,25 @@ pub struct StatusViewer {
     /// Entry the viewer last marked viewed, so showing an entry sends its
     /// viewed receipt once.
     pub marked: Option<String>,
+    /// Seconds the current entry has been showing for, pauses excluded:
+    /// drives the progress segment and the auto-advance.
+    pub shown_for: f64,
+    /// Clock reading of the last tick, in the UI's input time.
+    pub ticked_at: Option<f64>,
+}
+
+/// How long a status stays up before the viewer moves on, in seconds:
+/// texts a little longer the more there is to read, photos five seconds,
+/// videos not at all (they play until the reader taps on).
+pub fn status_duration(entry: &StatusEntry) -> f64 {
+    match entry.kind {
+        StatusKind::Text => {
+            let chars = entry.text.as_deref().map_or(0, |text| text.chars().count());
+            (4.0 + chars as f64 * 0.04).min(12.0)
+        }
+        StatusKind::Image => 5.0,
+        StatusKind::Video => f64::INFINITY,
+    }
 }
 
 impl StatusViewer {
@@ -112,6 +131,8 @@ impl StatusViewer {
             sender: entry.sender.clone(),
             index,
             marked: None,
+            shown_for: 0.0,
+            ticked_at: None,
         })
     }
 
@@ -159,7 +180,28 @@ impl StatusViewer {
             .filter(|candidate| candidate.sender == entry.sender)
             .position(|candidate| candidate.id == entry.id)
             .unwrap_or(0);
+        self.shown_for = 0.0;
+        self.ticked_at = None;
         true
+    }
+
+    /// Advances the display clock to `now` (the UI's input time), unless
+    /// the reader is holding the status still, which pauses the timer.
+    pub fn tick(&mut self, now: f64, paused: bool) {
+        let Some(last) = self.ticked_at else {
+            self.ticked_at = Some(now);
+            return;
+        };
+        self.ticked_at = Some(now);
+        if !paused {
+            self.shown_for += (now - last).max(0.0);
+        }
+    }
+
+    /// Whether the current entry has been up long enough to move on.
+    pub fn expired(&self, entry: &StatusEntry) -> bool {
+        let duration = status_duration(entry);
+        duration.is_finite() && self.shown_for >= duration
     }
 }
 
@@ -2605,5 +2647,21 @@ mod tests {
         assert_eq!(viewer.current(&statuses).unwrap().id, "a1");
         assert!(!viewer.step(&statuses, -1), "before the first stays put");
         assert!(StatusViewer::open(&statuses, "missing").is_none());
+        // The display clock: pauses excluded, expiry by entry kind.
+        let mut timed = StatusViewer::open(&statuses, "a1").expect("a1 opens");
+        timed.tick(10.0, false);
+        assert_eq!(timed.shown_for, 0.0);
+        timed.tick(11.0, false);
+        assert_eq!(timed.shown_for, 1.0);
+        timed.tick(13.0, true);
+        assert_eq!(timed.shown_for, 1.0, "holding pauses the timer");
+        timed.tick(13.5, false);
+        assert_eq!(timed.shown_for, 1.5);
+        assert!(!timed.expired(&statuses[0]));
+        timed.tick(20.0, false);
+        assert!(timed.expired(&statuses[0]), "short texts expire in seconds");
+        let mut video = entry("v1", "ada");
+        video.kind = StatusKind::Video;
+        assert!(!timed.expired(&video), "videos never auto-advance");
     }
 }

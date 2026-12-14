@@ -196,6 +196,11 @@ community; if this account has none, note that and skip to the join check.
   opening; clicking it shows "Joining…", then the subgroup becomes
   openable and also appears in the normal chat list. An approval-only
   subgroup shows the "admin must approve" message instead.
+- [ ] Community management: create a community from the panel header
+  (name + optional description); its announcement/general subgroups open.
+  Add a subgroup, link an existing group, and unlink a non-announcement
+  subgroup; deactivate a throwaway community behind its confirmation and
+  confirm its groups survive as standalone groups.
 - [ ] Unread badge on the rail Communities button matches the total unread
   across joined subgroups; reading a subgroup clears its share.
 - [ ] Retry after a forced failure (e.g. DND on, then open Communities):

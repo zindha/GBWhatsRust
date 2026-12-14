@@ -583,6 +583,18 @@ pub struct App {
     pub create_channel_description: String,
     /// Whether a channel creation is in flight from the dialog.
     pub create_channel_pending: bool,
+    /// Name typed in the Create community dialog.
+    pub create_community_name: String,
+    /// Description typed in the Create community dialog.
+    pub create_community_description: String,
+    /// Whether a community creation is in flight from the dialog.
+    pub create_community_pending: bool,
+    /// Name typed in the Add subgroup dialog.
+    pub create_subgroup_name: String,
+    /// Whether a subgroup creation is in flight from the dialog.
+    pub create_subgroup_pending: bool,
+    /// Whether a subgroup link is in flight from the link dialog.
+    pub link_subgroup_pending: bool,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -1696,6 +1708,12 @@ impl App {
             create_channel_name: String::new(),
             create_channel_description: String::new(),
             create_channel_pending: false,
+            create_community_name: String::new(),
+            create_community_description: String::new(),
+            create_community_pending: false,
+            create_subgroup_name: String::new(),
+            create_subgroup_pending: false,
+            link_subgroup_pending: false,
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -5650,6 +5668,99 @@ impl App {
                     }
                 }
             }
+            Event::CommunityCreated { result } => {
+                self.create_community_pending = false;
+                match result {
+                    Ok(_) => {
+                        if live {
+                            self.create_community_name.clear();
+                            self.create_community_description.clear();
+                            if self.dialog == Some(Dialog::CreateCommunity) {
+                                self.dialog = None;
+                            }
+                            let said = crate::i18n::gettext(
+                                self.locale,
+                                "Community created. Its announcement and general subgroups are ready.",
+                            );
+                            self.toast(said.into_owned());
+                            self.actions.push(Action::FetchCommunities);
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::SubgroupCreated { result, .. } => {
+                self.create_subgroup_pending = false;
+                match result {
+                    Ok(_) => {
+                        if live {
+                            self.create_subgroup_name.clear();
+                            if matches!(self.dialog, Some(Dialog::CreateSubgroup(_))) {
+                                self.dialog = None;
+                            }
+                            self.actions.push(Action::FetchCommunities);
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::SubgroupLinked { result, .. } => {
+                self.link_subgroup_pending = false;
+                match result {
+                    Ok(()) => {
+                        if live {
+                            self.actions.push(Action::FetchCommunities);
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::SubgroupUnlinked {
+                subgroup, result, ..
+            } => {
+                self.account_mut().communities_unlinking.remove(&subgroup);
+                match result {
+                    Ok(()) => {
+                        if live {
+                            self.actions.push(Action::FetchCommunities);
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::CommunityDeactivated { result, .. } => match result {
+                Ok(()) => {
+                    if live {
+                        let said = crate::i18n::gettext(
+                            self.locale,
+                            "Community deactivated. Its groups stay as standalone groups.",
+                        );
+                        self.toast(said.into_owned());
+                        self.actions.push(Action::FetchCommunities);
+                    }
+                }
+                Err(error) => {
+                    if live {
+                        self.toast_error(error);
+                    }
+                }
+            },
             Event::SubgroupJoined {
                 subgroup, result, ..
             } => {
@@ -11438,6 +11549,60 @@ impl App {
                         });
                     }
                 }
+            }
+            Action::CreateCommunity => {
+                if !self.create_community_pending {
+                    let name = self.create_community_name.trim().to_owned();
+                    if name.is_empty() {
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Give the community a name first.")
+                                .into_owned(),
+                        );
+                    } else {
+                        self.create_community_pending = true;
+                        self.backend.send(Command::CreateCommunity {
+                            name,
+                            description: self.create_community_description.trim().to_owned(),
+                        });
+                    }
+                }
+            }
+            Action::CreateSubgroup { community } => {
+                if !self.create_subgroup_pending {
+                    let name = self.create_subgroup_name.trim().to_owned();
+                    if name.is_empty() {
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Give the subgroup a name first.")
+                                .into_owned(),
+                        );
+                    } else {
+                        self.create_subgroup_pending = true;
+                        self.backend
+                            .send(Command::CreateSubgroup { community, name });
+                    }
+                }
+            }
+            Action::LinkSubgroup { community, group } => {
+                if !self.link_subgroup_pending {
+                    self.link_subgroup_pending = true;
+                    self.backend
+                        .send(Command::LinkSubgroup { community, group });
+                }
+            }
+            Action::UnlinkSubgroup {
+                community,
+                subgroup,
+            } => {
+                if self.communities_unlinking.insert(subgroup.clone()) {
+                    self.backend.send(Command::UnlinkSubgroup {
+                        community,
+                        subgroup,
+                    });
+                }
+            }
+            Action::DeactivateCommunity(chat) => {
+                self.dialog = None;
+                self.backend.send(Command::DeactivateCommunity(chat));
             }
             Action::MuteAllChannels(mute) => {
                 let channels: Vec<ChatId> = self
@@ -22451,6 +22616,58 @@ mod tests {
         // A second click while creating sends nothing more.
         app.apply(Action::CreateChannel, &ctx);
         assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn community_management_actions_send_once_each() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        // A nameless community sends nothing.
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(commands.try_recv().is_err());
+        app.create_community_name = " Studio ".into();
+        app.create_community_description = "  Events and news. ".into();
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CreateCommunity { name, description })
+                if name == "Studio" && description == "Events and news."
+        ));
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(commands.try_recv().is_err(), "creating twice sends nothing");
+        app.create_subgroup_name = " Announcements ".into();
+        let subgroup = || Action::CreateSubgroup {
+            community: "120363012345678901@g.us".into(),
+        };
+        app.apply(subgroup(), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CreateSubgroup { community, name })
+                if community == "120363012345678901@g.us" && name == "Announcements"
+        ));
+        app.apply(subgroup(), &ctx);
+        assert!(commands.try_recv().is_err());
+        let link = || Action::LinkSubgroup {
+            community: "120363012345678901@g.us".into(),
+            group: "120363098765432109@g.us".into(),
+        };
+        app.apply(link(), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::LinkSubgroup { .. })
+        ));
+        app.apply(link(), &ctx);
+        assert!(commands.try_recv().is_err());
+        app.apply(
+            Action::DeactivateCommunity("120363012345678901@g.us".into()),
+            &ctx,
+        );
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::DeactivateCommunity(chat)) if chat == "120363012345678901@g.us"
+        ));
     }
 
     /// Create sends the draft once; WhatsApp's answer opens the group and

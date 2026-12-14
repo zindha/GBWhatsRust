@@ -369,6 +369,8 @@ enum HeaderButton {
     JoinChannel,
     /// Create a channel, beside Join channel on the Channels list.
     CreateChannel,
+    /// Create a community, on the Communities panel.
+    CreateCommunity,
 }
 
 /// The size of the header buttons' icons.
@@ -400,8 +402,16 @@ fn header_buttons(ctx: &egui::Context, calls: bool) -> Vec<HeaderButton> {
 /// new-call list or the starred messages, whose Back leads out of them.
 fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     let calls = app.page == Page::Calls;
-    if (calls && app.new_call) || (!calls && (app.show_starred || app.show_communities)) {
+    if (calls && app.new_call) || (!calls && app.show_starred) {
         return Vec::new();
+    }
+    if !calls && app.show_communities {
+        // On the Communities panel, creating takes the header button.
+        let mut buttons = vec![HeaderButton::CreateCommunity];
+        if !super::narrow(ctx) {
+            buttons.push(HeaderButton::HideList);
+        }
+        return buttons;
     }
     if !calls
         && app.chat_filter == ChatFilter::Channels
@@ -503,6 +513,22 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                 .clicked()
                 {
                     app.actions.push(Action::ShowDialog(Dialog::CreateChannel));
+                }
+            }
+            HeaderButton::CreateCommunity => {
+                if theme::icon_button(
+                    ui,
+                    Icon::UserPlus,
+                    HEADER_ICON,
+                    palette.secondary,
+                    palette.text,
+                    crate::i18n::gettext(app.locale, "Create community").as_ref(),
+                )
+                .tab_stop(Stop::NewChat)
+                .clicked()
+                {
+                    app.actions
+                        .push(Action::ShowDialog(Dialog::CreateCommunity));
                 }
             }
         }
@@ -951,12 +977,80 @@ fn communities_list(app: &mut App, ui: &mut egui::Ui) {
             for entry in &entries {
                 community_row(app, ui, &palette, entry);
                 if app.communities_open.contains(&entry.id) {
+                    community_actions(app, ui, &palette, entry);
                     for subgroup in &entry.subgroups {
                         subgroup_row(app, ui, &palette, &entry.id, subgroup);
                     }
                 }
             }
         });
+}
+
+/// The management actions under an expanded community: add a subgroup,
+/// link an existing group, deactivate the community.
+fn community_actions(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    entry: &crate::model::CommunityEntry,
+) {
+    ui.horizontal(|ui| {
+        ui.add_space(44.0);
+        let add = theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::Plus),
+            &crate::i18n::gettext(app.locale, "Add subgroup"),
+            false,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new(("community-add-subgroup", entry.id.as_str())),
+                add.rect,
+            );
+        });
+        if add.clicked() {
+            app.actions
+                .push(Action::ShowDialog(Dialog::CreateSubgroup(entry.id.clone())));
+        }
+        let link = theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::Link),
+            &crate::i18n::gettext(app.locale, "Link a group"),
+            false,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new(("community-link-subgroup", entry.id.as_str())),
+                link.rect,
+            );
+        });
+        if link.clicked() {
+            app.actions
+                .push(Action::ShowDialog(Dialog::LinkSubgroup(entry.id.clone())));
+        }
+        let deactivate = theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::Trash),
+            &crate::i18n::gettext(app.locale, "Deactivate"),
+            false,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new(("community-deactivate", entry.id.as_str())),
+                deactivate.rect,
+            );
+        });
+        if deactivate.clicked() {
+            app.actions
+                .push(Action::ShowDialog(Dialog::ConfirmDeactivateCommunity(
+                    entry.id.clone(),
+                )));
+        }
+    });
+    ui.add_space(4.0);
 }
 
 /// One community: its name and size, expanding to its subgroups when clicked.
@@ -1046,6 +1140,10 @@ fn subgroup_row(
 ) {
     let width = ui.available_width();
     let joined = app.chat(&subgroup.id);
+    // Copied out now: the Join/Unlink pushes below borrow the app mutably
+    // while the unread count and badge still need these after them.
+    let joined_known = joined.is_some();
+    let joined_unread = joined.map_or(0, |chat| chat.unread);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
     let sense = if joined.is_some() {
         Sense::click()
@@ -1143,10 +1241,53 @@ fn subgroup_row(
         }
         return;
     }
-    let unread = joined.map_or(0, |chat| chat.unread);
+    // Joined subgroups (except the announcement one) can be unlinked; the
+    // badge and unread count then end left of the button.
+    let right_edge = if subgroup.announcement {
+        rect.right() - 16.0
+    } else {
+        rect.right() - 92.0
+    };
+    if !subgroup.announcement {
+        let unlinking = app.communities_unlinking.contains(&subgroup.id);
+        let button = Rect::from_min_size(
+            pos2(rect.right() - 84.0, rect.center().y - 11.0),
+            vec2(68.0, 22.0),
+        );
+        let response = ui.interact(
+            button,
+            egui::Id::new(("community-subgroup-unlink", subgroup.id.as_str())),
+            if unlinking {
+                Sense::hover()
+            } else {
+                Sense::click()
+            },
+        );
+        theme::reveal_focus(&response);
+        ui.painter()
+            .rect_filled(button, 11.0, palette.surface_active);
+        ui.painter().text(
+            button.center(),
+            egui::Align2::CENTER_CENTER,
+            if unlinking {
+                crate::i18n::gettext(app.locale, "Unlinking…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Unlink").into_owned()
+            },
+            theme::regular(11.5),
+            palette.danger,
+        );
+        if response.clicked() {
+            app.actions.push(Action::UnlinkSubgroup {
+                community: parent.to_owned(),
+                subgroup: subgroup.id.clone(),
+            });
+        }
+    }
+    let unread = joined_unread;
     if unread > 0 {
         ui.painter().text(
-            pos2(rect.right() - 16.0, rect.top() + 22.0),
+            pos2(right_edge, rect.top() + 22.0),
             egui::Align2::RIGHT_CENTER,
             unread.to_string(),
             theme::medium(12.0),
@@ -1157,14 +1298,14 @@ fn subgroup_row(
             Some(crate::i18n::gettext(app.locale, "Announcement").into_owned())
         } else if subgroup.general {
             Some(crate::i18n::gettext(app.locale, "General chat").into_owned())
-        } else if joined.is_none() {
+        } else if !joined_known {
             Some(crate::i18n::gettext(app.locale, "Not a member").into_owned())
         } else {
             subgroup.participant_count.map(|count| count.to_string())
         };
         if let Some(badge) = badge {
             ui.painter().text(
-                pos2(rect.right() - 16.0, rect.top() + 22.0),
+                pos2(right_edge, rect.top() + 22.0),
                 egui::Align2::RIGHT_CENTER,
                 badge,
                 theme::regular(11.5),
@@ -1172,7 +1313,7 @@ fn subgroup_row(
             );
         }
     }
-    if joined.is_some() && response.clicked() {
+    if joined_known && response.clicked() {
         app.actions.push(Action::OpenChat(subgroup.id.clone()));
     }
 }

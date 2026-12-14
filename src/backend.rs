@@ -1216,6 +1216,54 @@ pub enum Command {
     ChannelCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
+    /// Creates a community the account owns or administers.
+    CreateCommunity {
+        name: String,
+        description: String,
+    },
+    /// Internal result of creating a community.
+    CommunityCreated {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Creates a subgroup under a community.
+    CreateSubgroup {
+        community: ChatId,
+        name: String,
+    },
+    /// Internal result of creating a subgroup.
+    SubgroupCreated {
+        community: ChatId,
+        result: Result<ChatId, String>,
+    },
+    /// Links an existing group under a community.
+    LinkSubgroup {
+        community: ChatId,
+        group: ChatId,
+    },
+    /// Internal result of linking a group under a community.
+    SubgroupLinked {
+        community: ChatId,
+        group: ChatId,
+        result: Result<(), String>,
+    },
+    /// Unlinks a subgroup from its community.
+    UnlinkSubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Internal result of unlinking a subgroup.
+    SubgroupUnlinked {
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
+    },
+    /// Deactivates (deletes) a community; subgroups survive unlinked.
+    DeactivateCommunity(ChatId),
+    /// Internal result of deactivating a community.
+    CommunityDeactivated {
+        chat: ChatId,
+        result: Result<(), String>,
+    },
     /// Internal: which followed channels this account owns or administers,
     /// as (chat id, can post), from the subscribed-channels list.
     ChannelAdmins(Vec<(ChatId, bool)>),
@@ -1757,6 +1805,32 @@ pub enum Event {
     /// Creating a channel finished.
     ChannelCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Creating a community finished.
+    CommunityCreated {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Creating a subgroup finished; the answer is the subgroup's chat id.
+    SubgroupCreated {
+        community: ChatId,
+        result: Result<ChatId, String>,
+    },
+    /// Linking a group under a community finished.
+    SubgroupLinked {
+        community: ChatId,
+        group: ChatId,
+        result: Result<(), String>,
+    },
+    /// Unlinking a subgroup from its community finished.
+    SubgroupUnlinked {
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
+    },
+    /// Deactivating a community finished.
+    CommunityDeactivated {
+        chat: ChatId,
+        result: Result<(), String>,
     },
     /// Joining a community subgroup finished.
     SubgroupJoined {

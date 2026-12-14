@@ -2789,6 +2789,14 @@ pub enum Dialog {
     JoinChannel,
     /// Creates a channel from the create dialog's name and description.
     CreateChannel,
+    /// Creates a community from the create dialog.
+    CreateCommunity,
+    /// Adds a subgroup to this community.
+    CreateSubgroup(ChatId),
+    /// Links an existing group under this community.
+    LinkSubgroup(ChatId),
+    /// Confirms deactivating this community.
+    ConfirmDeactivateCommunity(ChatId),
     /// Confirms setting aside an archive whose key is gone.
     ConfirmStartOver,
     /// The stickers of a pack shared in a chat, with a button to add it.
@@ -3543,6 +3551,24 @@ pub enum Action {
     JoinChannel,
     /// Creates the channel described in the create dialog.
     CreateChannel,
+    /// Creates the community described in the create dialog.
+    CreateCommunity,
+    /// Adds a subgroup to a community.
+    CreateSubgroup {
+        community: ChatId,
+    },
+    /// Links an existing group under a community.
+    LinkSubgroup {
+        community: ChatId,
+        group: ChatId,
+    },
+    /// Unlinks a subgroup from its community.
+    UnlinkSubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Deactivates a community after confirmation.
+    DeactivateCommunity(ChatId),
     /// Gives the New chat dialog's contacts check boxes, to make a group.
     StartNewGroup,
     /// Picks someone for the new group, or lets them go.

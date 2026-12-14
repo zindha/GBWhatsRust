@@ -52,6 +52,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 | Dialog::JoinGroup
                 | Dialog::JoinChannel
                 | Dialog::CreateChannel
+                | Dialog::CreateCommunity
+                | Dialog::CreateSubgroup(_)
+                | Dialog::LinkSubgroup(_)
+                | Dialog::ConfirmDeactivateCommunity(_)
                 | Dialog::ConfirmStartOver => 380.0,
                 Dialog::ConfirmClearChat(_) => 380.0,
                 Dialog::ExportChat { .. } => {
@@ -140,6 +144,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::JoinChannel => join_channel(app, ui),
                 Dialog::CreateChannel => create_channel(app, ui),
+                Dialog::CreateCommunity => create_community(app, ui),
+                Dialog::CreateSubgroup(id) => create_subgroup(app, ui, &id),
+                Dialog::LinkSubgroup(id) => link_subgroup(app, ui, &id),
+                Dialog::ConfirmDeactivateCommunity(id) => {
+                    confirm_deactivate_community(app, ui, &id)
+                }
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
                 Dialog::StickerPack => sticker_pack(app, ui),
                 Dialog::StickerMaker => sticker_maker(app, ui),
@@ -1644,6 +1654,287 @@ fn create_channel(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// Creates a community the account owns, from a name and an optional
+/// description. Its announcement and general subgroups are created with it.
+fn create_community(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Create a community"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "A community is a home for related groups, with an announcement group admins post to everyone. You can add subgroups and link existing groups under it.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Name"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    let name_field = ui.add(
+        egui::TextEdit::singleline(&mut app.create_community_name)
+            .hint_text(crate::i18n::gettext(app.locale, "Community name"))
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    if name_field.lost_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && !app.create_community_pending
+    {
+        app.actions.push(Action::CreateCommunity);
+    }
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Description"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    ui.add(
+        egui::TextEdit::multiline(&mut app.create_community_description)
+            .hint_text(crate::i18n::gettext(
+                app.locale,
+                "What this community is for (optional)",
+            ))
+            .desired_rows(3)
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let creating = app.create_community_pending;
+            let label = if creating {
+                crate::i18n::gettext(app.locale, "Creating…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Create community").into_owned()
+            };
+            let create = ui.add_enabled_ui(
+                !creating && !app.create_community_name.trim().is_empty(),
+                |ui| theme::pill_button(ui, &palette, &label, true),
+            );
+            if create.inner.clicked() {
+                app.actions.push(Action::CreateCommunity);
+            }
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Cancel"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
+/// The community a subgroup dialog acts on, by its fetched or chat name.
+fn community_subject(app: &App, id: &str) -> String {
+    if let Some(Ok(entries)) = &app.communities
+        && let Some(entry) = entries.iter().find(|entry| entry.id == id)
+    {
+        return entry.subject.clone();
+    }
+    app.display_name(id)
+}
+
+/// Adds one named subgroup under a community.
+fn create_subgroup(app: &mut App, ui: &mut egui::Ui, community: &str) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Add a subgroup"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "New subgroup in {name}. Everyone in the subgroup is also in the community.",
+        )
+        .replace("{name}", &community_subject(app, community)),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(6.0);
+    let name_field = ui.add(
+        egui::TextEdit::singleline(&mut app.create_subgroup_name)
+            .hint_text(crate::i18n::gettext(app.locale, "Subgroup name"))
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    if name_field.lost_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && !app.create_subgroup_pending
+    {
+        app.actions.push(Action::CreateSubgroup {
+            community: community.to_owned(),
+        });
+    }
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let adding = app.create_subgroup_pending;
+            let label = if adding {
+                crate::i18n::gettext(app.locale, "Adding…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Add subgroup").into_owned()
+            };
+            let add = ui.add_enabled_ui(
+                !adding && !app.create_subgroup_name.trim().is_empty(),
+                |ui| theme::pill_button(ui, &palette, &label, true),
+            );
+            if add.inner.clicked() {
+                app.actions.push(Action::CreateSubgroup {
+                    community: community.to_owned(),
+                });
+            }
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Cancel"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
+/// Links one of this account's existing groups under a community.
+fn link_subgroup(app: &mut App, ui: &mut egui::Ui, community: &str) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Link a group"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "Groups you are already in, linked under {name}. Their members stay members.",
+        )
+        .replace("{name}", &community_subject(app, community)),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(8.0);
+    let linked: Vec<String> = match &app.communities {
+        Some(Ok(entries)) => entries
+            .iter()
+            .find(|entry| entry.id == community)
+            .map(|entry| {
+                entry
+                    .subgroups
+                    .iter()
+                    .map(|subgroup| subgroup.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let candidates: Vec<(String, String)> = app
+        .chats
+        .iter()
+        .filter(|chat| {
+            chat.kind == crate::model::ChatKind::Group
+                && !chat.left
+                && chat.id != community
+                && !linked.contains(&chat.id)
+        })
+        .map(|chat| (chat.id.clone(), app.chat_title(chat)))
+        .collect();
+    if candidates.is_empty() {
+        theme::text(
+            ui,
+            crate::i18n::gettext(app.locale, "No other groups to link."),
+            theme::regular(13.0),
+            palette.secondary,
+        );
+    } else {
+        egui::ScrollArea::vertical()
+            .max_height(240.0)
+            .show(ui, |ui| {
+                for (id, name) in &candidates {
+                    ui.horizontal(|ui| {
+                        theme::text(ui, name.clone(), theme::regular(13.5), palette.text);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let link = ui.add_enabled_ui(!app.link_subgroup_pending, |ui| {
+                                theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Link),
+                                    &crate::i18n::gettext(app.locale, "Link"),
+                                    false,
+                                )
+                            });
+                            if link.inner.clicked() {
+                                app.actions.push(Action::LinkSubgroup {
+                                    community: community.to_owned(),
+                                    group: id.clone(),
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+    }
+    ui.add_space(10.0);
+    cancel_row(app, ui);
+}
+
+/// Confirms deactivating a community: the community goes, its groups stay
+/// as standalone groups.
+fn confirm_deactivate_community(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let palette = app.palette;
+    title(
+        ui,
+        app,
+        crate::i18n::gettext(app.locale, "Deactivate this community?").as_ref(),
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "The community is deleted and its subgroups are unlinked. The groups themselves stay, as standalone groups.",
+        ),
+        theme::regular(13.5),
+        palette.text,
+    );
+    ui.add_space(10.0);
+    if danger_button(
+        ui,
+        app,
+        crate::i18n::gettext(app.locale, "Deactivate community").as_ref(),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::DeactivateCommunity(id.to_owned()));
+    }
+    ui.add_space(8.0);
+    cancel_row(app, ui);
 }
 
 fn cancel_row(app: &mut App, ui: &mut egui::Ui) {

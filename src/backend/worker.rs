@@ -10187,6 +10187,192 @@ impl Worker {
                 });
                 self.emit(Event::ChannelCreated { result });
             }
+            Command::CreateCommunity { name, description } => {
+                let Some(client) = self.client.clone() else {
+                    self.emit(Event::CommunityCreated {
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = async {
+                        let mut options = whatsapp_rust::CreateCommunityOptions::new(name)?;
+                        let description = description.trim();
+                        if !description.is_empty() {
+                            options = options.with_description(
+                                whatsapp_rust::GroupDescription::new(description).map_err(
+                                    |error| {
+                                        whatsapp_rust::CommunityError::InvalidRequest(
+                                            error.to_string(),
+                                        )
+                                    },
+                                )?,
+                            );
+                        }
+                        let created = client.community().create(options).await?;
+                        Ok::<_, whatsapp_rust::CommunityError>(crate::model::ChannelJoinAnswer {
+                            id: created.metadata.id.to_string(),
+                            name: created.metadata.subject.clone().unwrap_or_default(),
+                            description: created.metadata.description.clone().unwrap_or_default(),
+                        })
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::CommunityCreated { result });
+                });
+            }
+            Command::CommunityCreated { result } => {
+                let result = result.inspect(|answer| {
+                    self.ensure_chat(&answer.id, Some(&answer.name));
+                    self.request_group_info(&answer.id, true);
+                    self.emit_chat(&answer.id);
+                });
+                self.emit(Event::CommunityCreated { result });
+            }
+            Command::CreateSubgroup { community, name } => {
+                let link = (self.client.clone(), Self::jid_of(&community));
+                let (Some(client), Some(parent_jid)) = link else {
+                    self.emit(Event::SubgroupCreated {
+                        community,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = client
+                        .community()
+                        .create_subgroup(name, &[], parent_jid)
+                        .await
+                        .map(|created| created.metadata.id.to_string())
+                        .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::SubgroupCreated { community, result });
+                });
+            }
+            Command::SubgroupCreated { community, result } => {
+                let result = result.inspect(|subgroup| {
+                    self.ensure_chat(subgroup, None);
+                    self.request_group_info(subgroup, true);
+                    self.emit_chat(subgroup);
+                });
+                self.emit(Event::SubgroupCreated { community, result });
+            }
+            Command::LinkSubgroup { community, group } => {
+                let link = (
+                    self.client.clone(),
+                    Self::jid_of(&community),
+                    Self::jid_of(&group),
+                );
+                let (Some(client), Some(community_jid), Some(group_jid)) = link else {
+                    self.emit(Event::SubgroupLinked {
+                        community,
+                        group,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = match client
+                        .community()
+                        .link_subgroups(community_jid, std::slice::from_ref(&group_jid))
+                        .await
+                    {
+                        Ok(linked) if linked.linked_jids.contains(&group_jid) => Ok(()),
+                        Ok(_) => Err("WhatsApp could not link that group.".to_owned()),
+                        Err(error) => Err(error.to_string()),
+                    };
+                    let _ = commands.send(Command::SubgroupLinked {
+                        community,
+                        group,
+                        result,
+                    });
+                });
+            }
+            Command::SubgroupLinked {
+                community,
+                group,
+                result,
+            } => {
+                self.emit(Event::SubgroupLinked {
+                    community,
+                    group,
+                    result,
+                });
+            }
+            Command::UnlinkSubgroup {
+                community,
+                subgroup,
+            } => {
+                let link = (
+                    self.client.clone(),
+                    Self::jid_of(&community),
+                    Self::jid_of(&subgroup),
+                );
+                let (Some(client), Some(community_jid), Some(subgroup_jid)) = link else {
+                    self.emit(Event::SubgroupUnlinked {
+                        community,
+                        subgroup,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = match client
+                        .community()
+                        .unlink_subgroups(community_jid, std::slice::from_ref(&subgroup_jid), false)
+                        .await
+                    {
+                        Ok(unlinked) if unlinked.unlinked_jids.contains(&subgroup_jid) => Ok(()),
+                        Ok(_) => Err("WhatsApp could not unlink that group.".to_owned()),
+                        Err(error) => Err(error.to_string()),
+                    };
+                    let _ = commands.send(Command::SubgroupUnlinked {
+                        community,
+                        subgroup,
+                        result,
+                    });
+                });
+            }
+            Command::SubgroupUnlinked {
+                community,
+                subgroup,
+                result,
+            } => {
+                self.emit(Event::SubgroupUnlinked {
+                    community,
+                    subgroup,
+                    result,
+                });
+            }
+            Command::DeactivateCommunity(chat) => {
+                let link = (self.client.clone(), Self::jid_of(&chat));
+                let (Some(client), Some(jid)) = link else {
+                    self.emit(Event::CommunityDeactivated {
+                        chat,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = client
+                        .community()
+                        .deactivate(jid)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::CommunityDeactivated { chat, result });
+                });
+            }
+            Command::CommunityDeactivated { chat, result } => {
+                let result = result.inspect(|_| {
+                    let _ = self.archive.set_left(&chat, true);
+                    self.emit_chat(&chat);
+                });
+                self.emit(Event::CommunityDeactivated { chat, result });
+            }
             Command::JoinSubgroup {
                 community,
                 subgroup,

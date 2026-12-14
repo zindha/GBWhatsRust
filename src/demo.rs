@@ -3711,6 +3711,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     }
                 }
             }
+            // The create-community dialog over the Communities panel.
+            "createcommunity" => {
+                app.sidebar_visible = true;
+                app.show_communities = true;
+                app.dialog = Some(Dialog::CreateCommunity);
+            }
             // The create-channel dialog over the Channels list.
             "createchannel" => {
                 app.sidebar_visible = true;
@@ -26093,6 +26099,49 @@ mod rail_tests {
             app.communities_joining.contains("120363099988877766@g.us"),
             "the join is in flight"
         );
+    }
+
+    #[test]
+    fn community_management_buttons_open_their_dialogs() {
+        let (mut app, ctx) = open("communities", false);
+        let add = recorded(
+            &ctx,
+            egui::Id::new(("community-add-subgroup", "120363012345678901@g.us")),
+        )
+        .expect("the add subgroup button");
+        click(&mut app, &ctx, 1180.0, add.center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::CreateSubgroup("120363012345678901@g.us".into()))
+        );
+        app.dialog = None;
+        let link = recorded(
+            &ctx,
+            egui::Id::new(("community-link-subgroup", "120363012345678901@g.us")),
+        )
+        .expect("the link a group button");
+        click(&mut app, &ctx, 1180.0, link.center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::LinkSubgroup("120363012345678901@g.us".into()))
+        );
+        app.dialog = None;
+        let deactivate = recorded(
+            &ctx,
+            egui::Id::new(("community-deactivate", "120363012345678901@g.us")),
+        )
+        .expect("the deactivate button");
+        click(&mut app, &ctx, 1180.0, deactivate.center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::ConfirmDeactivateCommunity(
+                "120363012345678901@g.us".into()
+            ))
+        );
+        app.dialog = None;
+        let create = stop_rect(&ctx, Stop::NewChat).expect("the create community button");
+        click(&mut app, &ctx, 1180.0, create.center());
+        assert_eq!(app.dialog, Some(Dialog::CreateCommunity));
     }
 
     #[test]

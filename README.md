@@ -1,18 +1,100 @@
-# GBWhatsRust
+<p align="center">
+  <img src="packaging/macos/icon-1024.png" alt="GBWhatsRust logo" width="96" height="96">
+</p>
 
-A native WhatsApp linked-device client built from **ZapFast Plus v0.24.0**, commit `1f8ffe232eeca60cc1e5b53a8cbe2b04389400c7`, with the **GBWhatsRust** product identity.
+<h1 align="center">GBWhatsRust</h1>
 
-This project now uses the actual [ZapFast Plus application](https://github.com/lucasapolinarioo/zapfast-plus/tree/1f8ffe232eeca60cc1e5b53a8cbe2b04389400c7)—its Rust/egui/fastframe UI, account/archive model and messaging/media engines. It no longer recreates Plus workflows inside the previous WhatsRust client. Plus is the personal MIT-licensed fork of upstream ZapFast v0.21.3, not a paid upstream tier. Original copyright and licensing notices remain in `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+<p align="center">A fast, native WhatsApp linked-device client for Windows with GB-style privacy, productivity, media, status, channel and community options — written in Rust.</p>
 
-## Appearance
+<p align="center">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built%20with-Rust-e01616?logo=rust&logoColor=white" alt="Built with Rust"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111114" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white" alt="Windows">
+  <a href="https://github.com/zindha/GBWhatsRust/releases"><img src="https://img.shields.io/github/downloads/zindha/GBWhatsRust/total" alt="Downloads"></a>
+  <a href="https://github.com/zindha/GBWhatsRust/stargazers"><img src="https://img.shields.io/github/stars/zindha/GBWhatsRust" alt="Stars"></a>
+</p>
 
-The default theme is **GBWhatsApp**: WhatsApp's green accent, deep teal surfaces, green outgoing bubbles and light-on-dark text. Existing AMOLED Crimson/red-theme selections automatically become GBWhatsApp without resetting other preferences. Settings → Appearance also offers Dark, Light, Follow system and Messages. Custom theme files remain available. The app, tray and packaged icons use the GB speech-bubble mark.
+GBWhatsRust is built from **ZapFast Plus v0.24.0** (commit `1f8ffe232eeca60cc1e5b53a8cbe2b04389400c7`), the personal MIT-licensed fork of upstream ZapFast, with the GBWhatsRust product identity and a GBWhatsApp-style green theme by default. It links to your WhatsApp account as a companion device — no phone automation, no web wrapper: a native Rust/egui application talking the WhatsApp protocol directly.
 
-GBWhatsRust keeps the previous product's storage namespace and keyring service so an existing encrypted profile is not orphaned by the rename.
+## Screenshots
 
-## Build and launch
+<p align="center">
+  <img src="docs/images/main-window.png" alt="GBWhatsRust main window" width="720">
+</p>
+<p align="center"><i>Chats, calls, channels and communities in the left rail — Status and Channels included.</i></p>
 
-Requires Rust **1.98.0**, Windows MSVC/C++ build tools, CMake and a native Windows Perl with `Locale::Maketext::Simple` and `IPC::Cmd` for SQLCipher's vendored OpenSSL build. Git's bundled Perl on this machine lacks those modules. A verified project-local Strawberry Perl is available under `.migration/tools/strawberry/perl/bin/perl.exe`; select it with `OPENSSL_SRC_PERL` rather than changing the system Perl.
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/status-viewer.png" alt="Immersive status viewer" width="320"><br><i>Immersive status viewer with auto-advance</i></td>
+    <td align="center"><img src="docs/images/communities.png" alt="Communities panel" width="320"><br><i>Communities: subgroups, join, link, unlink</i></td>
+  </tr>
+</table>
+
+## Features
+
+Everything below is in Settings → GB sections and chat/message context menus unless noted.
+
+### Privacy and discretion
+
+- **Ghost mode** master switch: freezes online presence, hides the second tick, typing and recording indicators, and blocks read, played and status receipts
+- **Freeze last seen**, **hide second tick**, and **read receipts only after replying**
+- Per-chat and per-contact overrides for ticks, typing, status-view receipts and view-once handling
+- **Anti-delete messages and statuses**: revoked content stays locally, marked as preserved
+- **View-Once preservation**: decrypts and caches view-once photos, videos and voice notes when keys arrive — unlimited replay, one-click save, suppressed played receipts, optional click-to-reveal mask, plus a mobile-compatible pairing profile for key delivery
+- Anonymous status viewing, per-contact status-watch notifications, and status-view receipt suppression
+- **Screen privacy blur** (`Ctrl+Shift+B`) for the chat list and optionally open bubbles
+- Call screening: reject or silence selected callers, block unknown callers
+- **App lock** (PIN, password or pattern, inactivity auto-lock) and per-chat **locked chats folder** with its own credential
+- Notification privacy toggles: hide sender, hide preview, hide caller
+
+### Messaging and productivity
+
+- **Scheduled messages** (dispatched while the app is open and connected)
+- Keyword, time-window and group-scoped **auto-replies** with per-chat cooldown
+- Quick replies (`/shortcut` templates), quick send to unsaved numbers, multi-chat broadcast
+- Inline **message translation** with selectable target language
+- Confirmations before sending stickers, voice notes or starting calls; option to hide call buttons
+- Message **reminders** with desktop notifications and go-to-message
+- Untagged-by-default forwarding (per-dispatch override), forward audio as a fresh voice note
+- Voice changer presets with preview, voice playback speed control
+- **Selective archive cleanup** (age and content-kind filters, replay barrier), local history backup, conversation export, global message search, persistent drafts
+- Integrated in-app **reader** for links (no scripts, images optional)
+- Group tools: member discovery, roster CSV export, promote/demote/remove, join requests, invite link with QR
+
+### Media, calls and statuses
+
+- Voice, video and group calls, call links, device selection, call history
+- **Immersive status viewer**: full-height portrait framing, animated progress segments that auto-advance (hold to pause), keyboard and tap navigation, reply bar, download and copy-text actions
+- Publish text, photo and auto-segmented video statuses (HD quality option), anonymous-view controls per contact
+- Download rules: global and per-chat auto-download policy, size ceilings, pause, concurrent workers
+- Sticker maker (static, animated and video stickers), audio stickers, sticker packs management
+- Polls, locations (including live-location receiving), reactions, message editing and revoke
+
+### Channels and communities
+
+- **Channels rail view** (`Ctrl+Shift+4`): followed channels with unread badges, mute all/subscribe state sync
+- **Join a channel** by invite link from the Channels header
+- **Create your own channel** and post to it — text and media posting, editing and deleting your posts; followed channels stay read-only
+- **Communities rail view** (`Ctrl+Shift+5`): every community you belong to with its subgroups, announcement/general badges and unread totals
+- **Create a community**, add subgroups, **link existing groups**, unlink subgroups, deactivate a community (groups survive as standalone), and **join** subgroups you are not a member of
+
+### Interface
+
+- **GBWhatsApp theme by default** (deep teal, WhatsApp green), plus AMOLED, Dark, Light, System and Messages palettes and custom theme files
+- Left navigation rail: Chats (`Ctrl+Shift+1`), Calls (`2`), Status (`3`), Channels (`4`), Communities (`5`), Starred, Archived, Locked, Settings and account switcher — with unread badges and full keyboard focus order
+- Classic GB chat tabs with counters, unlimited local pins, bubble radius and font-scale sliders, monospace messages, per-chat wallpapers (colour or image)
+- **Emoji styles**: System, Noto, Monochrome, Twemoji, OpenMoji, Apple, Facebook and custom-directory PNG/SVG packs
+- Narrow-window slide navigation, screen-reader announcements, tray icon with unread badge, taskbar attention for notifications and calls
+
+## Download
+
+Prebuilt Windows builds are published on the [Releases page](https://github.com/zindha/GBWhatsRust/releases). Download the latest portable ZIP, extract it anywhere, and run `gbwhatsrust-native.exe` — no installer required. Builds are currently unsigned, so Windows may show a SmartScreen prompt on first run.
+
+Prefer to build it yourself? See below.
+
+## Build from source (Windows)
+
+Requirements: Rust **1.98.0** (see `rust-toolchain.toml`), the MSVC C++ workload (Visual Studio 2022), CMake, and a full Windows Perl with `Locale::Maketext::Simple`/`IPC::Cmd` plus `ExtUtils::MakeMaker` for SQLCipher's vendored OpenSSL build — Git's bundled Perl is too stripped. A verified portable Strawberry Perl is kept under `.migration/tools/strawberry/` in this workspace; point OpenSSL at it with `OPENSSL_SRC_PERL` instead of changing your system Perl.
 
 ```powershell
 $env:OPENSSL_SRC_PERL = (Resolve-Path .migration\tools\strawberry\perl\bin\perl.exe).Path
@@ -23,49 +105,38 @@ cargo build --locked --target-dir target\plus-base --release --bin gbwhatsrust-n
 .\Start-GBWhatsRust.cmd
 ```
 
-The launcher prefers the release build at `target\plus-base\release\gbwhatsrust-native.exe` and falls back to the debug build at `target\plus-base\debug\gbwhatsrust-native.exe`. It never silently falls back to the old application in `dist`. Existing packages remain available there, unchanged, but are not the new source base.
+Notes from the trenches:
 
-For an isolated profile, including paths containing spaces:
+- Build **inside the VS 2022 developer environment** (or pin the generator/instance as above). With Visual Studio 18 installed, CMake/cc otherwise pick it and older C dependencies (opus, libwebp) fail.
+- Build **serially** (`-j 1`) on memory-tight machines: this crate's rustc invocations are large, and parallel builds OOM. After a killed build, check for orphaned `cargo`/`rustc` processes before retrying — they hold the build lock and eat RAM.
+- If a link fails with `LNK1318` (PDB error), check free disk space first; `cargo clean -p gbwhatsrust-native` frees several GiB of stale artifacts without touching dependency caches.
 
-```powershell
-.\Start-GBWhatsRust.cmd --data-dir "D:\GBWhatsRust Profiles\Plus Test"
-```
-
-`--data-dir` places configuration, state and caches under that directory. An explicit `quit` subcommand targets that profile's running instance:
+To preview the interface without linking an account:
 
 ```powershell
-.\target\plus-base\release\gbwhatsrust-native.exe --data-dir "D:\GBWhatsRust Profiles\Plus Test" quit
+cargo run --locked --target-dir target\plus-base --features demo -j 1 --bin gbwhatsrust-native -- --demo-page chat --demo-shot screenshot.png
 ```
 
-## Separate profile; no automatic import
+## Profiles, storage and updates
 
-The default profile uses the platform directories for `ProjectDirs::from("org", "WhatsRust", "WhatsRust-Plus")`. On Windows, configuration is under `%APPDATA%\WhatsRust\WhatsRust-Plus\config`; state is under `%LOCALAPPDATA%\WhatsRust\WhatsRust-Plus\data`; caches are under its `cache` directory.
+- GBWhatsRust uses its **own profile** (`ProjectDirs("org", "WhatsRust", "WhatsRust-Plus")`) and deliberately does **not** import history, drafts, settings or sessions from ZapFast, FastsApp, FastWhatsApp or the previous WhatsRust app. Link a new account from WhatsApp → Linked devices when the QR appears. Do not copy archive databases between profiles by hand.
+- An isolated profile can be used with a separate data directory, e.g. `.\Start-GBWhatsRust.cmd --data-dir "D:\GBWhatsRust Profiles\Plus Test"`. An explicit `quit` subcommand targets that profile's running instance.
+- The archive stays SQLCipher-encrypted with its key in your OS keyring (inherited from the base app). That does not encrypt every attachment or exported backup — be careful with plaintext exports.
+- There is **no auto-update publisher yet**: update checks explain that manual installation is required, and ZapFast/ZapFast Plus releases can never overwrite GBWhatsRust. Watch Releases for new builds.
 
-The directory keeps the previous product's name on purpose: the archive encryption key and profile namespace are data-bearing, so renaming them would orphan an existing linked profile. This is deliberately separate from the old `%APPDATA%\WhatsRust\default` profile and from ZapFast, FastsApp and FastWhatsApp profiles. Startup does not adopt those installations. **No old history, drafts, settings or sessions are automatically imported.** Link a new account only when ready, using WhatsApp's Linked devices screen. Do not manually copy incompatible archive databases into the new profile.
+## Project status
 
-Each linked account uses its own archive/session/cache directories. The inherited SQLCipher/keyring archive design remains; encryption of an archive does not establish encryption of every attachment or exported backup entry.
+- Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md`, `progress.md` and `docs/acceptance-2026-12-12.md` for the running record.
+- The strict memory gate (95.207 MiB WS / 87.699 MiB private at QR idle) is **not yet met** by this base — honest measurements and the allocation-profiling plan are in `docs/parity/`.
+- Live paired-account acceptance (calls, status audiences, channel/community operations) is **in progress** — offline fixtures and demo builds prove the UI and plumbing, not server behavior. Working through `docs/acceptance-2026-12-12.md` section by section.
+- Known limits: channel rename/picture/admin management and channel polls are not wired yet; community participant removal is not exposed; screen sharing, scheduled calls/events, Meta AI and usernames are absent (the SDK exposes no path for several of these today).
 
-## Updates and distribution
+## About this fork
 
-No trusted GBWhatsRust release repository/signing publisher is configured. Update operations reject with an explanatory error before network or install side effects; inherited update-helper arguments are rejected. **ZapFast or ZapFast Plus releases must not overwrite GBWhatsRust.** A future update channel requires an explicitly configured trusted GBWhatsRust publisher.
+GBWhatsRust is an unofficial fork of [lucasapolinarioo/zapfast-plus](https://github.com/lucasapolinarioo/zapfast-plus) (itself a personal fork of [crmne/zapfast](https://github.com/crmne/zapfast)), made with Rust, [egui](https://www.egui.rs), [fastframe](https://fastframe.dev) and [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). The pinned upstream source is preserved under `.migration/plus-source` in this workspace (not tracked in git). Original copyright, license terms and third-party notices remain in [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-The source origin and About credits are not a GBWhatsRust update service. The inherited Windows/macOS releases were reported unsigned; importing their source does not establish signed GBWhatsRust distribution.
+## Disclaimer and license
 
-## Verification boundary
+Using an unofficial WhatsApp client may violate WhatsApp's terms of service and carries account suspension risk. Use at your own risk. WhatsApp is a trademark of WhatsApp LLC. This project is not affiliated with WhatsApp, Meta, ZapFast or ZapFast Plus.
 
-Retaining Plus source is not certification of every workflow. Live messaging, calls, privacy behavior, status audience resolution and large-file transfers require paired-account acceptance. An isolated unlinked launch proves startup only. No automatic pairing, sends or account changes are part of cutover validation.
-
-The strict memory requirements in [quality-gates](docs/parity/quality-gates.md) remain unchanged and are **not met**. The release build measured 127.227 MiB working set / 103.992 MiB private at QR idle against limits of 95.207 / 87.699 MiB; both release runs also lost foreground and are therefore not stable acceptance samples. No claim that this base uses less memory than ZapFast Plus is implied.
-
-Verification status: strict clippy passes, and the full suite now passes: **2678 passed, 0 failed, 14 ignored** across lib, bin, integration and example targets. The six earlier failures were fixed as test/fixture corrections only, with product behavior unchanged: three stale speed expectations, the all-speeds default in two chip tests, a demo fixture that had automatic downloads off, an accessibility traversal-order assertion, and a tour script that left the video viewer covering the picker.
-
-
-Historical parity inventories and previous-client results remain under `docs/parity` and `docs/status.md`; they do not certify this new application. Original imported documentation is under `docs/zapfast-plus` and its scripts under `scripts/zapfast-plus`.
-
-## Recovery and provenance
-
-- Original pinned Plus source: `.migration/plus-source`.
-- Previous WhatsRust (now GBWhatsRust) application source, manifest, lockfile, assets, build script, launcher and README: `.migration/legacy-before-plus`.
-- Existing stable/development packages and historical evidence remain under `dist` and `artifacts`.
-
-Do not restore old source over a running application or copy a live profile between instances.
+Licensed under the [MIT License](LICENSE). Notification sounds in `assets/sounds/` come from [Pidgin](https://pidgin.im) under the GPL-2.0 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).

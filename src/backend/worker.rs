@@ -5521,6 +5521,21 @@ impl Worker {
                                             (channel.jid.to_string(), channel.name.clone())
                                         })
                                         .collect();
+                                    let admins = list
+                                        .iter()
+                                        .map(|channel| {
+                                            (
+                                                channel.jid.to_string(),
+                                                matches!(
+                                                    channel.role,
+                                                    Some(
+                                                        whatsapp_rust::NewsletterRole::Owner
+                                                            | whatsapp_rust::NewsletterRole::Admin
+                                                    )
+                                                ),
+                                            )
+                                        })
+                                        .collect();
                                     let mutes = list
                                         .into_iter()
                                         .filter_map(|channel| {
@@ -5529,6 +5544,7 @@ impl Worker {
                                         .collect();
                                     let _ =
                                         channels.send(Command::ChannelNames { generation, names });
+                                    let _ = channels.send(Command::ChannelAdmins(admins));
                                     let _ = channels.send(Command::ChannelMutes(mutes));
                                     let _ = channels.send(Command::ChannelPictures(Some(pictures)));
                                 }
@@ -10136,6 +10152,41 @@ impl Worker {
                 });
                 self.emit(Event::ChannelJoined { result });
             }
+            Command::CreateChannel { name, description } => {
+                let Some(client) = self.client.clone() else {
+                    self.emit(Event::ChannelCreated {
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let description =
+                        (!description.trim().is_empty()).then(|| description.trim().to_owned());
+                    let result = async {
+                        let created = client
+                            .newsletter()
+                            .create(&name, description.as_deref())
+                            .await?;
+                        Ok::<_, whatsapp_rust::NewsletterError>(crate::model::ChannelJoinAnswer {
+                            id: created.jid.to_string(),
+                            name: created.name,
+                            description: created.description.unwrap_or_default(),
+                        })
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelCreated { result });
+                });
+            }
+            Command::ChannelCreated { result } => {
+                let result = result.inspect(|answer| {
+                    self.ensure_chat(&answer.id, Some(&answer.name));
+                    let _ = self.archive.set_group_rights(&answer.id, false, true);
+                    self.emit_chat(&answer.id);
+                });
+                self.emit(Event::ChannelCreated { result });
+            }
             Command::JoinSubgroup {
                 community,
                 subgroup,
@@ -10905,6 +10956,17 @@ impl Worker {
                     };
                     if name != known.name {
                         let _ = self.archive.rename_chat(&chat, &name);
+                        self.emit_chat(&chat);
+                    }
+                }
+            }
+            Command::ChannelAdmins(list) => {
+                for (chat, can_post) in list {
+                    let Ok(Some(known)) = self.archive.chat(&chat) else {
+                        continue;
+                    };
+                    if known.admin != can_post {
+                        let _ = self.archive.set_group_rights(&chat, false, can_post);
                         self.emit_chat(&chat);
                     }
                 }
@@ -13697,17 +13759,36 @@ impl Worker {
             };
         let generation = self.begin_edit(&chat, &id);
         let commands = self.commands.clone();
+        // Channel posts are plaintext server-side messages: they edit through
+        // the newsletter facade, never the encrypted edit path.
+        let newsletter = chat.ends_with("@newsletter");
         tokio::spawn(async move {
-            let accepted = client
-                .edit_message_raw(
-                    jid,
-                    id.clone(),
-                    message,
-                    whatsapp_rust::EditOptions::default(),
-                )
-                .await
-                .map(|_| (content, mention_rows))
-                .map_err(|error| format!("Could not send the edit: {error}"));
+            let edited: Result<(), String> = if newsletter {
+                match whatsapp_rust::NewsletterMessageRef::new(
+                    &jid,
+                    whatsapp_rust::MessageId::new(&id).ok(),
+                    None,
+                ) {
+                    Ok(target) => client
+                        .newsletter()
+                        .edit_message(&target, message)
+                        .await
+                        .map_err(|error| format!("Could not send the edit: {error}")),
+                    Err(error) => Err(format!("Could not send the edit: {error}")),
+                }
+            } else {
+                client
+                    .edit_message_raw(
+                        jid,
+                        id.clone(),
+                        message,
+                        whatsapp_rust::EditOptions::default(),
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| format!("Could not send the edit: {error}"))
+            };
+            let accepted = edited.map(|()| (content, mention_rows));
             let _ = commands.send(Command::EditSettled {
                 chat,
                 id,
@@ -14015,8 +14096,30 @@ impl Worker {
             self.media_changed(&chat, old.as_ref().map(|old| &old.content), None);
         }
         let commands = self.commands.clone();
+        // Channel posts revoke through the newsletter facade, like edits.
+        let newsletter = chat.ends_with("@newsletter");
         tokio::spawn(async move {
-            if let Err(error) = client.revoke_message_raw(jid, id, RevokeType::Sender).await {
+            let revoked: Result<(), String> = if newsletter {
+                match whatsapp_rust::NewsletterMessageRef::new(
+                    &jid,
+                    whatsapp_rust::MessageId::new(&id).ok(),
+                    None,
+                ) {
+                    Ok(target) => client
+                        .newsletter()
+                        .revoke_message(&target)
+                        .await
+                        .map_err(|error| error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                }
+            } else {
+                client
+                    .revoke_message_raw(jid, id, RevokeType::Sender)
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            };
+            if let Err(error) = revoked {
                 let _ = commands.send(Command::Sent {
                     chat,
                     id: String::new(),

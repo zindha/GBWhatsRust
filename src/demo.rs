@@ -3711,6 +3711,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     }
                 }
             }
+            // The create-channel dialog over the Channels list.
+            "createchannel" => {
+                app.sidebar_visible = true;
+                app.chat_filter = crate::model::ChatFilter::Channels;
+                app.dialog = Some(Dialog::CreateChannel);
+            }
             // The full-screen status viewer on its first sample status.
             "statusviewer" => {
                 app.gb.statuses = vec![
@@ -26039,6 +26045,10 @@ mod rail_tests {
         let join = stop_rect(&ctx, Stop::NewChat).expect("the join button");
         click(&mut app, &ctx, 1180.0, join.center());
         assert_eq!(app.dialog, Some(Dialog::JoinChannel));
+        app.dialog = None;
+        let create = stop_rect(&ctx, Stop::CreateChannel).expect("the create button");
+        click(&mut app, &ctx, 1180.0, create.center());
+        assert_eq!(app.dialog, Some(Dialog::CreateChannel));
     }
 
     #[test]

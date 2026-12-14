@@ -367,6 +367,8 @@ enum HeaderButton {
     HideList,
     /// Join a channel by invite, in place of New chat on the Channels list.
     JoinChannel,
+    /// Create a channel, beside Join channel on the Channels list.
+    CreateChannel,
 }
 
 /// The size of the header buttons' icons.
@@ -407,8 +409,9 @@ fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
         && !app.show_archived
         && !app.locked_folder_open()
     {
-        // On the Channels list, joining by invite takes New chat's place.
-        let mut buttons = vec![HeaderButton::JoinChannel];
+        // On the Channels list, joining by invite takes New chat's place,
+        // with creating beside it.
+        let mut buttons = vec![HeaderButton::JoinChannel, HeaderButton::CreateChannel];
         if !super::narrow(ctx) {
             buttons.push(HeaderButton::HideList);
         }
@@ -485,6 +488,21 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                 .clicked()
                 {
                     app.actions.push(Action::ShowDialog(Dialog::JoinChannel));
+                }
+            }
+            HeaderButton::CreateChannel => {
+                if theme::icon_button(
+                    ui,
+                    Icon::SquarePen,
+                    HEADER_ICON,
+                    palette.secondary,
+                    palette.text,
+                    crate::i18n::gettext(app.locale, "Create channel").as_ref(),
+                )
+                .tab_stop(Stop::CreateChannel)
+                .clicked()
+                {
+                    app.actions.push(Action::ShowDialog(Dialog::CreateChannel));
                 }
             }
         }

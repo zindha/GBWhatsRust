@@ -1207,6 +1207,18 @@ pub enum Command {
     ChannelJoined {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
+    /// Creates a channel the account owns.
+    CreateChannel {
+        name: String,
+        description: String,
+    },
+    /// Internal result of creating a channel.
+    ChannelCreated {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Internal: which followed channels this account owns or administers,
+    /// as (chat id, can post), from the subscribed-channels list.
+    ChannelAdmins(Vec<(ChatId, bool)>),
     /// Joins a subgroup of a community.
     JoinSubgroup {
         community: ChatId,
@@ -1740,6 +1752,10 @@ pub enum Event {
     },
     /// Joining a channel through an invite finished.
     ChannelJoined {
+        result: Result<crate::model::ChannelJoinAnswer, String>,
+    },
+    /// Creating a channel finished.
+    ChannelCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
     /// Joining a community subgroup finished.

@@ -51,6 +51,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmDeleteChat(_)
                 | Dialog::JoinGroup
                 | Dialog::JoinChannel
+                | Dialog::CreateChannel
                 | Dialog::ConfirmStartOver => 380.0,
                 Dialog::ConfirmClearChat(_) => 380.0,
                 Dialog::ExportChat { .. } => {
@@ -138,6 +139,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Forward { chat, messages } => forward(app, ui, &chat, &messages),
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::JoinChannel => join_channel(app, ui),
+                Dialog::CreateChannel => create_channel(app, ui),
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
                 Dialog::StickerPack => sticker_pack(app, ui),
                 Dialog::StickerMaker => sticker_maker(app, ui),
@@ -1542,6 +1544,93 @@ fn join_channel(app: &mut App, ui: &mut egui::Ui) {
                 });
             if join.inner.clicked() {
                 app.actions.push(Action::JoinChannel);
+            }
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Cancel"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
+/// Creates a channel the account owns, from a name and an optional
+/// description. Posting into it is the composer's job, in its chat.
+fn create_channel(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Create your channel"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            app.locale,
+            "A channel is one-way broadcast from you to your followers. You can post text, photos and polls to it; followers can only react.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Name"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    let name_field = ui.add(
+        egui::TextEdit::singleline(&mut app.create_channel_name)
+            .hint_text(crate::i18n::gettext(app.locale, "Channel name"))
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    if name_field.lost_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && !app.create_channel_pending
+    {
+        app.actions.push(Action::CreateChannel);
+    }
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Description"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    ui.add(
+        egui::TextEdit::multiline(&mut app.create_channel_description)
+            .hint_text(crate::i18n::gettext(
+                app.locale,
+                "What this channel posts (optional)",
+            ))
+            .desired_rows(3)
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let creating = app.create_channel_pending;
+            let label = if creating {
+                crate::i18n::gettext(app.locale, "Creating…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Create channel").into_owned()
+            };
+            let create = ui.add_enabled_ui(
+                !creating && !app.create_channel_name.trim().is_empty(),
+                |ui| theme::pill_button(ui, &palette, &label, true),
+            );
+            if create.inner.clicked() {
+                app.actions.push(Action::CreateChannel);
             }
             if theme::pill_button(
                 ui,

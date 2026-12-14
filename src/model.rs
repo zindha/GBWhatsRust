@@ -459,9 +459,14 @@ impl Chat {
         }
     }
 
-    /// Newsletter publishing permissions are not supported by this client.
+    /// Whether this account can post here: a channel only when it owns or
+    /// administers it (`admin`), never mere followers.
     pub fn can_send(&self) -> bool {
-        !self.read_only && !self.left && self.kind != ChatKind::Broadcast
+        if self.kind == ChatKind::Broadcast {
+            self.admin && !self.left
+        } else {
+            !self.read_only && !self.left
+        }
     }
 
     /// A followed WhatsApp channel (newsletter).
@@ -2782,6 +2787,8 @@ pub enum Dialog {
     JoinGroup,
     /// Joins a channel by its invite link.
     JoinChannel,
+    /// Creates a channel from the create dialog's name and description.
+    CreateChannel,
     /// Confirms setting aside an archive whose key is gone.
     ConfirmStartOver,
     /// The stickers of a pack shared in a chat, with a button to add it.
@@ -3534,6 +3541,8 @@ pub enum Action {
     JoinGroup,
     /// Joins the channel whose invite link is in the join dialog.
     JoinChannel,
+    /// Creates the channel described in the create dialog.
+    CreateChannel,
     /// Gives the New chat dialog's contacts check boxes, to make a group.
     StartNewGroup,
     /// Picks someone for the new group, or lets them go.
@@ -4111,6 +4120,16 @@ mod tests {
         chat.left = false;
         chat.participants = vec![me.into()];
         assert!(chat.can_leave(&[me]));
+    }
+
+    #[test]
+    fn only_own_channels_can_be_posted_in() {
+        let mut chat = super::Chat::new("120363000000000001@newsletter".into(), "News".into());
+        assert!(!chat.can_send(), "a followed channel is read-only");
+        chat.admin = true;
+        assert!(chat.can_send(), "an owned channel takes posts");
+        chat.left = true;
+        assert!(!chat.can_send(), "not after leaving");
     }
 
     #[test]

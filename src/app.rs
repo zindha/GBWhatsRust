@@ -577,6 +577,12 @@ pub struct App {
     pub join_channel_text: String,
     /// Whether a channel join is in flight from the dialog.
     pub join_channel_pending: bool,
+    /// Name typed in the Create channel dialog.
+    pub create_channel_name: String,
+    /// Description typed in the Create channel dialog.
+    pub create_channel_description: String,
+    /// Whether a channel creation is in flight from the dialog.
+    pub create_channel_pending: bool,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -1687,6 +1693,9 @@ impl App {
             new_chat_search: String::new(),
             join_channel_text: String::new(),
             join_channel_pending: false,
+            create_channel_name: String::new(),
+            create_channel_description: String::new(),
+            create_channel_pending: false,
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -5607,6 +5616,27 @@ impl App {
                         if live {
                             self.join_channel_text.clear();
                             if self.dialog == Some(Dialog::JoinChannel) {
+                                self.dialog = None;
+                            }
+                            self.chat_filter = crate::model::ChatFilter::Channels;
+                            self.actions.push(Action::OpenChat(answer.id));
+                        }
+                    }
+                    Err(error) => {
+                        if live {
+                            self.toast_error(error);
+                        }
+                    }
+                }
+            }
+            Event::ChannelCreated { result } => {
+                self.create_channel_pending = false;
+                match result {
+                    Ok(answer) => {
+                        if live {
+                            self.create_channel_name.clear();
+                            self.create_channel_description.clear();
+                            if self.dialog == Some(Dialog::CreateChannel) {
                                 self.dialog = None;
                             }
                             self.chat_filter = crate::model::ChatFilter::Channels;
@@ -11389,6 +11419,23 @@ impl App {
                             )
                             .into_owned(),
                         ),
+                    }
+                }
+            }
+            Action::CreateChannel => {
+                if !self.create_channel_pending {
+                    let name = self.create_channel_name.trim().to_owned();
+                    if name.is_empty() {
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Give the channel a name first.")
+                                .into_owned(),
+                        );
+                    } else {
+                        self.create_channel_pending = true;
+                        self.backend.send(Command::CreateChannel {
+                            name,
+                            description: self.create_channel_description.trim().to_owned(),
+                        });
                     }
                 }
             }
@@ -22379,6 +22426,30 @@ mod tests {
         assert!(app.communities_joining.contains("120363099988877766@g.us"));
         // A second click while joining sends nothing more.
         app.apply(join(), &ctx);
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn creating_a_channel_sends_the_name_once() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.create_channel_description = "  Updates from the studio. ".into();
+        // A nameless channel sends nothing.
+        app.apply(Action::CreateChannel, &ctx);
+        assert!(commands.try_recv().is_err());
+        assert!(!app.create_channel_pending);
+        app.create_channel_name = " Studio News ".into();
+        app.apply(Action::CreateChannel, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CreateChannel { name, description })
+                if name == "Studio News" && description == "Updates from the studio."
+        ));
+        assert!(app.create_channel_pending);
+        // A second click while creating sends nothing more.
+        app.apply(Action::CreateChannel, &ctx);
         assert!(commands.try_recv().is_err());
     }
 

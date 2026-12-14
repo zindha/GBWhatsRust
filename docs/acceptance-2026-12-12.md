@@ -146,6 +146,11 @@ passed from a fixture or demo run.
   button opens the dialog; pasting a real channel invite link joins it,
   the dialog closes, and the channel opens in its chat. A bogus link shows
   an error and sends nothing.
+- [ ] Own channel: create one from the Channels header (name + optional
+  description), post a text update and a photo to it, edit the text post,
+  delete it for everyone; a channel you only follow must still show no
+  composer. Rename/description editing and channel picture are not wired
+  yet — note if missed.
 - [ ] Sidebar hidden (Ctrl+B): Status/Channels stay in the rail above the
   avatar column and keep working.
 

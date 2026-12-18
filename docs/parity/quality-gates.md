@@ -18,7 +18,7 @@ The available Windows facts are:
 |---|---:|---:|---|
 | WhatsRust 0.1.0 | 99,831,808 B (**95.207 MiB**) | 91,959,296 B (**87.699 MiB**) | QR-idle; 60 s settle + 60 s idle at 1 Hz; foreground 1280x800; 1 process. This is the strict idle baseline. |
 | ZapFast v0.21.3 | 150,065,152 B (**143.113 MiB**) | 114,851,840 B (**109.531 MiB**) | Windows build with profile-isolation patch; recorded comparator result. |
-| ZapFast Plus | **To measure** | **To measure** | No Windows measurement is available; do not infer or substitute a Linux value. |
+| ZapFast Plus | 157,061,120–161,185,792 B (**149.8–153.7 MiB**) | 122,687,488–132,313,088 B (**117.0–126.2 MiB**) | Windows release build from pinned v0.24.0 source (`.migration/plus-source`, exe SHA-256 `C5EF8EDEE9E9EB4D86EAAD6DDA592ED1112E4EB45FC6E8C913F75207A4D16B48`), profile isolated via APPDATA redirection; three non-foreground QR-idle runs (20 s warmup + 10 s idle), 17 December 2026. Range across runs. |
 
 MiB means 1,048,576 bytes. WS is resident working set and can include shared
 pages; private bytes are private committed memory, not resident RAM. Keep both
@@ -41,12 +41,14 @@ on an unmeasured executable.
 be **less than 95.20703125 MiB** (99,831,808 B), and its private-bytes median
 must be **less than 87.69921875 MiB** (91,959,296 B). These are the exact
 baseline-byte limits behind the rounded values above. Being below ZapFast
-v0.21.3 alone is insufficient. If a Windows ZapFast Plus result is later
-available, use the lower of each comparator's value and the WhatsRust baseline
-as that metric's limit. `Test-PhaseGate.ps1` accepts optional
+v0.21.3 alone is insufficient. Use the lower of each comparator's value and
+the WhatsRust baseline as that metric's limit. ZapFast Plus was measured on
+Windows in December 2026 (non-foreground; see the table above): its values
+are higher than both the 0.1.0 baseline and ZapFast v0.21.3, so the strict
+limits above are unchanged. `Test-PhaseGate.ps1` accepts optional
 `-ComparatorWorkingSetMiB` and `-ComparatorPrivateMiB` values for this purpose.
-Do not mark the Plus comparison complete until both values are measured using
-the matched Windows procedure and recorded here.
+A foreground matched-procedure Plus run is still outstanding before the Plus
+comparison can be called fully matched.
 
 ### History-fix phase tolerance
 
@@ -353,6 +355,6 @@ for any justified multi-process result.
 | Signed per-metric MiB/% deltas vs 0.1.0 and previous accepted phase | | Regression report + raw summaries | |
 | Caches/queues bounded; idle release and no eager decoders/FFmpeg verified | | Code review evidence + runtime notes | |
 | UX-01–UX-17 all pass, with measured superiority evidence | | `ux/`, completed UX checklist | |
-| ZapFast Plus matched Windows memory and UX comparison | Pending until measured | Comparator summary/version/hash and UX-18 | Pending blocks a full all-comparator superiority claim; it is not a fabricated pass. |
+| ZapFast Plus matched Windows memory and UX comparison | Memory measured non-foreground Dec 2026 (see §1 table); foreground matched run and UX-18 pending | Comparator summary/version/hash and UX-18 | Pending items block a full all-comparator superiority claim; it is not a fabricated pass. |
 | Feature parity checklist for this phase passes | | Phase implementation/evidence record | |
 | Final decision / reviewer / date / executable SHA-256 | | | |

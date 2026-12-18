@@ -653,8 +653,8 @@ finally {
         PartialSamplePolicy = 'Partial row totals are lower bounds, retained in CSV and observed peaks. Idle/complete summaries exclude incomplete rows; inspect coverage before comparing runs.'
         CompleteSamplesOverall = Get-WrMetricSummary $complete
         NativeHighWatermarks = [ordered]@{
-            WorkingSetSumBytes = ($complete | Measure-Object NativePeakWorkingSetSumBytes -Maximum).Maximum
-            CommitSumBytes = ($complete | Measure-Object NativePeakCommitSumBytes -Maximum).Maximum
+            WorkingSetSumBytes = $($complete | Measure-Object NativePeakWorkingSetSumBytes -Maximum | Select-Object -ExpandProperty Maximum)
+            CommitSumBytes = $($complete | Measure-Object NativePeakCommitSumBytes -Maximum | Select-Object -ExpandProperty Maximum)
             Meaning = 'Windows per-process lifetime high-water marks (PeakWorkingSetSize and PeakPagefileUsage). Exact tree high-water marks only when the observed tree contains one process throughout; sums across multiple processes are conservative and are not simultaneous whole-tree peaks.'
         }
         Startup = Get-WrMetricSummary @($complete | Where-Object { $_.Phase -eq 'startup' })

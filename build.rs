@@ -21,5 +21,21 @@ fn main() {
         // build does not preserve. LNK4099 is the resulting missing-PDB notice
         // and carries no code meaning; ignore only that notice.
         println!("cargo:rustc-link-arg=/IGNORE:4099");
+        // Optional subsystems stay unloaded until used: emoji drawing uses
+        // DirectWrite/Direct2D, camera capture Media Foundation, screen
+        // readers UI Automation, and audio device playback mmdevapi/avrt.
+        for library in [
+            "dwrite.dll",
+            "d2d1.dll",
+            "mfreadwrite.dll",
+            "mfplat.dll",
+            "mf.dll",
+            "uiautomationcore.dll",
+            "mmdevapi.dll",
+            "avrt.dll",
+        ] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{library}");
+        }
+        println!("cargo:rustc-link-arg=/DEFAULTLIB:delayimp.lib");
     }
 }

@@ -49,12 +49,12 @@ Everything below is in Settings → GB sections and chat/message context menus u
 
 ### Messaging and productivity
 
-- **Scheduled messages** (dispatched while the app is open and connected)
+- **Scheduled messages** queue when the account that created them is active and connected. A queued message can still fail before delivery.
 - Keyword, time-window and group-scoped **auto-replies** with per-chat cooldown
 - Quick replies (`/shortcut` templates), quick send to unsaved numbers, multi-chat broadcast
 - Inline **message translation** with selectable target language
 - Confirmations before sending stickers, voice notes or starting calls; option to hide call buttons
-- Message **reminders** with desktop notifications and go-to-message
+- Message **reminders** with desktop notifications and go-to-message on the originating account. Recreate schedules and reminders saved before account ownership was recorded. Those older items stay hidden and paused because their owner is unknown.
 - Untagged-by-default forwarding (per-dispatch override), forward audio as a fresh voice note
 - Voice changer presets with preview, voice playback speed control
 - **Selective archive cleanup** (age and content-kind filters, replay barrier), local history backup, conversation export, global message search, persistent drafts
@@ -74,7 +74,7 @@ Everything below is in Settings → GB sections and chat/message context menus u
 
 - **Channels rail view** (`Ctrl+Shift+4`): followed channels with unread badges, mute all/subscribe state sync
 - **Join a channel** by invite link from the Channels header
-- **Create your own channel** and post to it — text and media posting, editing and deleting your posts; followed channels stay read-only
+- **Create your own channel**, edit its name and description, change or remove its photo in channel info, and publish text, media and polls. Use WhatsApp on your phone to vote in channel polls and view results. Followed channels stay read-only.
 - **Communities rail view** (`Ctrl+Shift+5`): every community you belong to with its subgroups, announcement/general badges and unread totals
 - **Create a community**, add subgroups, **link existing groups**, unlink subgroups, deactivate a community (groups survive as standalone), and **join** subgroups you are not a member of
 
@@ -127,9 +127,18 @@ cargo run --locked --target-dir target\plus-base --features demo -j 1 --bin gbwh
 ## Project status
 
 - Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md`, `progress.md` and `docs/acceptance-2026-12-12.md` for the running record.
-- The strict memory gate (95.207 MiB WS / 87.699 MiB private at QR idle) is **not yet met** by this base — honest measurements and the allocation-profiling plan are in `docs/parity/`.
+- QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows in December 2026; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
+
+  | App | Working set median | Private bytes median |
+  |---|---:|---:|
+  | **GBWhatsRust 0.24.0** | 9.4–9.5 MiB after idle trim (~95 MiB before) | **87.4–87.6 MiB** |
+  | ZapFast Plus 0.24.0 | 149.8–153.7 MiB | 117.0–126.2 MiB |
+  | ZapFast v0.21.3 (recorded comparator) | 143.1 MiB | 109.5 MiB |
+  | WhatsApp Desktop 2.2648.101.0 | 595–982 MiB | 626–653 MiB |
+
+  GBWhatsRust is the only one under the strict gate limits (95.207 / 87.699 MiB), with under 0.3 MiB of private-bytes margin. Its defining foreground 1280×800 run remains unverified because a Windows Security secure-desktop prompt blocked it on the test machine. WhatsApp Desktop is multi-process Electron, so its row sums the whole tree; ZapFast Plus was built from the pinned v0.24.0 source to measure it.
 - Live paired-account acceptance (calls, status audiences, channel/community operations) is **in progress** — offline fixtures and demo builds prove the UI and plumbing, not server behavior. Working through `docs/acceptance-2026-12-12.md` section by section.
-- Known limits: channel rename/picture/admin management and channel polls are not wired yet; community participant removal is not exposed; screen sharing, scheduled calls/events, Meta AI and usernames are absent (the SDK exposes no path for several of these today).
+- Known limits include channel admin management, desktop channel voting and results, community participant removal, screen sharing, scheduled calls and events, Meta AI and usernames. The SDK lacks support for several of these today.
 
 ## About this fork
 

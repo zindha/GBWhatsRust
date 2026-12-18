@@ -68,7 +68,7 @@ pub(super) fn card(
                     theme::mark(ui, logo.center(), 64.0);
                     ui.add_space(4.0);
                     theme::text(ui, "GBWhatsRust", theme::bold(28.0), palette.text);
-                    theme::text(ui, tagline, theme::regular(14.5), palette.secondary);
+                    theme::text(ui, tagline, theme::regular(13.0), palette.secondary);
                     ui.add_space(16.0);
                     body(app, ui);
                 });
@@ -100,6 +100,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             );
         }
         LinkStatus::PausedDnd => {
+            theme::install_icon_loaders(ui.ctx());
             theme::icon(ui, Icon::BellOff, 28.0, palette.secondary);
             theme::paragraph(
                 ui,
@@ -123,6 +124,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         LinkStatus::LoggedOut => {
+            theme::install_icon_loaders(ui.ctx());
             theme::icon(ui, Icon::Smartphone, 28.0, palette.warning);
             theme::paragraph(
                 ui,
@@ -141,6 +143,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             );
         }
         LinkStatus::Failed(message) => {
+            theme::install_icon_loaders(ui.ctx());
             let key_lost = archive_key_lost(&message);
             theme::icon(ui, Icon::CircleAlert, 28.0, palette.danger);
             ui.add(
@@ -206,7 +209,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
                         locale,
                         "View-once compatible pairing",
                     ))
-                    .font(theme::regular(12.0))
+                    .font(theme::regular(13.0))
                     .color(palette.secondary),
                 )
                 .on_hover_text(crate::i18n::gettext(
@@ -260,7 +263,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             locale,
             "Unofficial client. Using it may be against WhatsApp's terms of service.",
         ),
-        theme::regular(11.5),
+        theme::regular(13.0),
         palette.dim,
     );
 }
@@ -293,6 +296,7 @@ fn qr_view(app: &mut App, ui: &mut egui::Ui, code: &str) {
     match Qr::encode(code) {
         Some(qr) => qr.paint(ui, rect, egui::Color32::BLACK, egui::Color32::WHITE),
         None => {
+            theme::install_icon_loaders(ui.ctx());
             ui.painter().rect_filled(rect, 8.0, palette.surface);
             theme::paint_icon(ui, Icon::CircleAlert, rect, 32.0, palette.danger);
         }
@@ -308,7 +312,7 @@ fn qr_view(app: &mut App, ui: &mut egui::Ui, code: &str) {
             theme::text(
                 ui,
                 format!("{}.", index + 1),
-                theme::semibold(13.0),
+                theme::regular(13.0),
                 palette.accent,
             );
             theme::text(ui, step.as_ref(), theme::regular(13.0), palette.secondary);
@@ -318,7 +322,7 @@ fn qr_view(app: &mut App, ui: &mut egui::Ui, code: &str) {
     if theme::link(
         ui,
         crate::i18n::gettext(locale, "Link with phone number instead"),
-        theme::medium(13.0),
+        theme::regular(13.0),
         palette.link,
     )
     .clicked()
@@ -351,6 +355,7 @@ fn pair_code_view(app: &mut App, ui: &mut egui::Ui, code: &str, phone: Option<&s
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(Margin::symmetric(22, 12))
         .show(ui, |ui| {
+            theme::install_icon_loaders(ui.ctx());
             theme::text(ui, &shown, theme::bold(30.0), palette.text);
         });
     ui.add_space(8.0);
@@ -367,7 +372,7 @@ fn pair_code_view(app: &mut App, ui: &mut egui::Ui, code: &str, phone: Option<&s
             theme::text(
                 ui,
                 format!("{}.", index + 1),
-                theme::semibold(13.0),
+                theme::regular(13.0),
                 palette.accent,
             );
             theme::text(ui, step.as_ref(), theme::regular(13.0), palette.secondary);

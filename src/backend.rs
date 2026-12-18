@@ -1216,6 +1216,19 @@ pub enum Command {
     ChannelCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
+    /// Only changed fields are sent. An explicit empty description clears it.
+    UpdateChannel {
+        chat: ChatId,
+        request: u64,
+        name: Option<String>,
+        description: Option<String>,
+    },
+    /// Internal result of updating a channel.
+    ChannelUpdated {
+        chat: ChatId,
+        request: u64,
+        result: Result<(String, Option<String>), String>,
+    },
     /// Creates a community the account owns or administers.
     CreateCommunity {
         name: String,
@@ -1264,9 +1277,11 @@ pub enum Command {
         chat: ChatId,
         result: Result<(), String>,
     },
-    /// Internal: which followed channels this account owns or administers,
-    /// as (chat id, can post), from the subscribed-channels list.
-    ChannelAdmins(Vec<(ChatId, bool)>),
+    /// Posting rights and descriptions from a subscribed-channel snapshot.
+    ChannelDetails {
+        generation: u64,
+        channels: Vec<(ChatId, bool, Option<String>)>,
+    },
     /// Joins a subgroup of a community.
     JoinSubgroup {
         community: ChatId,
@@ -1806,6 +1821,12 @@ pub enum Event {
     ChannelCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
     },
+    /// Updating a channel finished.
+    ChannelUpdated {
+        chat: ChatId,
+        request: u64,
+        result: Result<(), String>,
+    },
     /// Creating a community finished.
     CommunityCreated {
         result: Result<crate::model::ChannelJoinAnswer, String>,
@@ -2177,9 +2198,9 @@ impl Backend {
     ) -> Self {
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("whatsrust-runtime")
+        // The backend already owns its OS thread; a current-thread runtime
+        // drives every task there without spawning another worker thread.
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("unable to start the async runtime");
@@ -2279,6 +2300,21 @@ impl Backend {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    /// Scheduled work stays queued locally until a running worker accepts it.
+    pub(crate) fn enqueue_scheduled(&self, item: &crate::gb::ScheduledMessage) -> bool {
+        !self.offline
+            && self
+                .commands
+                .send(Command::SendText {
+                    chat: item.chat.clone(),
+                    text: item.text.clone(),
+                    quoting: None,
+                    mentions: Vec::new(),
+                    preview: None,
+                })
+                .is_ok()
     }
 
     /// Queue runtime work, or handle local preview work in an offline demo.

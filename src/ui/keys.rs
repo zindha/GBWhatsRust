@@ -597,25 +597,20 @@ fn take_delete(input: &mut egui::InputState, modifiers: Modifiers) -> bool {
 /// The status viewer's keys: arrows and Space step through statuses (past
 /// the last one closes it, as on the phone), Escape closes it.
 fn status_viewer_keys(app: &mut App, ctx: &egui::Context) {
-    let statuses = app.gb.statuses.clone();
-    let Some(mut viewer) = app.status_viewer.clone() else {
-        return;
-    };
     if ctx.input_mut(|input| take_plain(input, Key::Escape)) {
         app.status_viewer = None;
-    } else if ctx.input_mut(|input| take_plain(input, Key::ArrowRight))
+        return;
+    }
+    // Leave space and cursor keys for the reply editor.
+    if super::status_viewer::replying(ctx) {
+        return;
+    }
+    if ctx.input_mut(|input| take_plain(input, Key::ArrowRight))
         || ctx.input_mut(|input| take_plain(input, Key::Space))
     {
-        if viewer.step(&statuses, 1) {
-            app.status_reply_text.clear();
-            app.status_viewer = Some(viewer);
-        } else {
-            app.status_viewer = None;
-        }
-    } else if ctx.input_mut(|input| take_plain(input, Key::ArrowLeft)) && viewer.step(&statuses, -1)
-    {
-        app.status_reply_text.clear();
-        app.status_viewer = Some(viewer);
+        super::status_viewer::step(app, 1);
+    } else if ctx.input_mut(|input| take_plain(input, Key::ArrowLeft)) {
+        super::status_viewer::step(app, -1);
     }
 }
 

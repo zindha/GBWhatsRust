@@ -287,7 +287,7 @@ impl Shown {
             description: chat
                 .group_description
                 .clone()
-                .filter(|text| chat.is_group() && !text.trim().is_empty()),
+                .filter(|text| !text.trim().is_empty()),
             timer: crate::util::disappearing_line(app.locale, chat.ephemeral_expiration),
             timer_seconds: chat.ephemeral_expiration,
         }
@@ -357,7 +357,9 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
     let mut renaming = app.group_name_edit.take().filter(|_| group_editable);
     let mut group_action = None;
     ui.vertical_centered(|ui| {
-        if group_editable {
+        if group_editable
+            || (shown.channel && !saving && app.chat(id).is_some_and(crate::model::Chat::can_send))
+        {
             group_action = group_photo(app, ui, name, id, photo, picture.as_deref());
         } else if let Some(picture) = picture.as_deref() {
             let label = crate::i18n::gettext(app.locale, "View photo");
@@ -3020,7 +3022,11 @@ fn group_photo(
     picture: Option<&std::path::Path>,
 ) -> Option<Action> {
     let palette = app.palette;
-    let label = crate::i18n::gettext(app.locale, "Change group photo");
+    let label = if id.ends_with("@newsletter") {
+        crate::i18n::gettext(app.locale, "Change channel photo")
+    } else {
+        crate::i18n::gettext(app.locale, "Change group photo")
+    };
     let response = widgets::clickable_avatar(ui, &palette, name, id, size, picture, &label)
         .tab_stop(Stop::InfoControl(PHOTO_STOP))
         .on_hover_cursor(egui::CursorIcon::PointingHand)

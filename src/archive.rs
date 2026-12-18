@@ -573,7 +573,9 @@ impl Archive {
     }
 
     fn prepare(connection: Connection) -> Result<Self> {
-        connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        connection.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -256;",
+        )?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
@@ -596,6 +598,15 @@ impl Archive {
         connection.execute_batch(broadcast_lists::INDEX)?;
         favorites::adopt_local_marks(&connection)?;
         Self::prune_receipts(&connection)?;
+        // The old process's send queue is gone. Preserve the bubble and wait
+        // for explicit proof of delivery without risking a duplicate send.
+        connection.execute(
+            "UPDATE messages SET status = ?1 WHERE from_me = 1 AND status = ?2",
+            params![
+                status_rank(Delivery::Failed),
+                status_rank(Delivery::Pending)
+            ],
+        )?;
         Ok(Self { connection })
     }
 
@@ -1703,6 +1714,8 @@ impl Archive {
                 sender_name = COALESCE(excluded.sender_name, sender_name),
                 content = excluded.content,
                 status = CASE
+                    WHEN messages.status = ?18 AND excluded.status BETWEEN ?20 AND ?21
+                    THEN excluded.status
                     WHEN messages.status > excluded.status AND excluded.status <> ?18
                     THEN messages.status
                     ELSE excluded.status
@@ -1743,6 +1756,8 @@ impl Archive {
                 // An explicit failure still writes over a further state.
                 status_rank(Delivery::Failed),
                 message.history_order,
+                status_rank(Delivery::Sent),
+                status_rank(Delivery::Played),
             ],
         )?;
         if matches!(message.content, Content::Image { motion: None, .. }) {
@@ -2708,14 +2723,21 @@ impl Archive {
             self.connection.execute(
                 &format!(
                     "UPDATE messages SET status = ?3, {column} = COALESCE({column}, ?4)
-                     WHERE chat = ?1 AND id = ?2 AND status < ?3"
+                     WHERE chat = ?1 AND id = ?2 AND (status < ?3 OR status = ?5)"
                 ),
-                params![chat, id, rank, at],
+                params![chat, id, rank, at, status_rank(Delivery::Failed)],
             )?
         } else {
             self.connection.execute(
-                "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2 AND status < ?3",
-                params![chat, id, rank],
+                "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2
+                 AND (status < ?3 OR (status = ?4 AND ?3 = ?5))",
+                params![
+                    chat,
+                    id,
+                    rank,
+                    status_rank(Delivery::Failed),
+                    status_rank(Delivery::Sent)
+                ],
             )?
         };
         Ok(changed > 0)
@@ -3462,6 +3484,37 @@ pub(crate) mod tests {
         );
         notice.content = Content::DisappearingTimer { seconds: 86_400 };
         notice
+    }
+
+    #[test]
+    fn interrupted_send_stops_waiting_and_accepts_late_proof() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("fixture.db");
+        let chat = "1@s.whatsapp.net";
+        let open = || Archive::open_with_key(&path, &[7; 32]).unwrap();
+        let archive = open();
+        archive.ensure_chat(chat, "Fixture").unwrap();
+        for id in ["pending", "sent", "history"] {
+            archive
+                .insert_message(&message(chat, id, 100, true), None)
+                .unwrap();
+        }
+        archive
+            .set_status(chat, "sent", Delivery::Sent, 110)
+            .unwrap();
+        drop(archive);
+        let archive = open();
+        let status = |id| archive.message(chat, id).unwrap().unwrap().status;
+        assert_eq!(status("pending"), Delivery::Failed);
+        assert_eq!(status("sent"), Delivery::Sent);
+        archive
+            .set_status(chat, "pending", Delivery::Delivered, 130)
+            .unwrap();
+        assert_eq!(status("pending"), Delivery::Delivered);
+        let mut replay = message(chat, "history", 100, true);
+        replay.status = Delivery::Sent;
+        archive.insert_message(&replay, None).unwrap();
+        assert_eq!(status("history"), Delivery::Sent);
     }
 
     #[test]

@@ -765,22 +765,48 @@ pub fn hue(seed: &str) -> f32 {
     (hash % 360) as f32
 }
 
-/// Embedded SVG app logo used across platform surfaces.
+/// Pre-rendered RGBA marks at a resolution large enough for every common
+/// window, logo and tray size. Keeping them rasterized avoids parsing the SVG
+/// into a large temporary tree at start-up.
+const MARK_RAW: &[u8] = include_bytes!("../assets/icon-mark-256.rgba");
+const SMALL_MARK_RAW: &[u8] = include_bytes!("../assets/icon-mark-64.rgba");
+const MARK_SIDE: usize = 256;
+const SMALL_MARK_SIDE: usize = 64;
+
+/// Embedded SVG app logo used by platform surfaces, kept for tests.
+#[cfg(test)]
 const MARK: &[u8] = include_bytes!("../packaging/icons/zapfast.svg");
 /// The same mark without its rim and shading, which blur below this size.
+#[cfg(test)]
 const SMALL_MARK: &[u8] = include_bytes!("../packaging/icons/zapfast-small.svg");
 const SMALL_BELOW: usize = 40;
 
+fn raster_icon(base: &[u8], side: usize, size: usize) -> Vec<u8> {
+    let size = size.max(1);
+    if side == size {
+        return base.to_vec();
+    }
+    let image = image::RgbaImage::from_raw(side as u32, side as u32, base.to_vec())
+        .expect("embedded icon has the stated side");
+    image::imageops::resize(
+        &image,
+        size as u32,
+        size as u32,
+        image::imageops::FilterType::Triangle,
+    )
+    .into_raw()
+}
+
 /// Rasterizes the logo to straight-alpha RGBA.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
-    let mark = if size < SMALL_BELOW { SMALL_MARK } else { MARK };
-    match render_mark(mark, size) {
-        Some(rgba) => rgba,
-        // Fall back to an accent disc if the embedded SVG cannot render.
-        None => plain_disc(size),
+    if size < SMALL_BELOW {
+        raster_icon(SMALL_MARK_RAW, SMALL_MARK_SIDE, size)
+    } else {
+        raster_icon(MARK_RAW, MARK_SIDE, size)
     }
 }
 
+#[cfg(test)]
 fn render_mark(mark: &[u8], size: usize) -> Option<Vec<u8>> {
     let side = size.max(1) as u32;
     let tree = resvg::usvg::Tree::from_data(mark, &resvg::usvg::Options::default()).ok()?;
@@ -803,30 +829,11 @@ fn render_mark(mark: &[u8], size: usize) -> Option<Vec<u8>> {
     )
 }
 
-fn plain_disc(size: usize) -> Vec<u8> {
-    let mut rgba = vec![0u8; size * size * 4];
-    let center = size as f32 / 2.0;
-    let radius = center - 2.0;
-    for y in 0..size {
-        for x in 0..size {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let distance = ((px - center).powi(2) + (py - center).powi(2)).sqrt();
-            let coverage = (radius - distance + 0.5).clamp(0.0, 1.0);
-            let index = (y * size + x) * 4;
-            rgba[index] = 7;
-            rgba[index + 1] = 7;
-            rgba[index + 2] = 9;
-            rgba[index + 3] = (coverage * 255.0) as u8;
-        }
-    }
-    rgba
-}
-
 /// Converts the logo to a monochrome macOS menu-bar template: the disc,
 /// with the GB bubble and lettering cut out of it.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     // The flat mark at every size: a template has no room for shading.
-    let mut rgba = render_mark(SMALL_MARK, size).unwrap_or_else(|| plain_disc(size));
+    let mut rgba = raster_icon(SMALL_MARK_RAW, SMALL_MARK_SIDE, size);
     // The green strokes sit on the black disc: green excess over red measures
     // stroke coverage so both shapes cut cleanly out of the template.
     const STROKE_GREEN: f32 = 174.0;

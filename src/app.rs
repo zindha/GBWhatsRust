@@ -583,6 +583,15 @@ pub struct App {
     pub create_channel_description: String,
     /// Whether a channel creation is in flight from the dialog.
     pub create_channel_pending: bool,
+    /// Name typed in the Edit channel dialog.
+    pub channel_edit_name: String,
+    /// Description typed in the Edit channel dialog.
+    pub channel_edit_description: String,
+    // Compare with the snapshot at open, even if sync refreshes the chat.
+    channel_edit_original: (String, String),
+    channel_update_request: u64,
+    /// Whether a channel update is in flight from the dialog.
+    pub channel_update_pending: bool,
     /// Name typed in the Create community dialog.
     pub create_community_name: String,
     /// Description typed in the Create community dialog.
@@ -1019,9 +1028,6 @@ pub struct App {
     announced_offline: bool,
     /// "Connecting" is spoken once per offline episode, not on every retry.
     announced_connecting: bool,
-    /// Runtime state for GBWhatsApp-inspired extensions (statuses, translations,
-    /// reminders, confirmations, drafts, and per-chat wallpaper textures).
-    pub gb: crate::gb::GbRuntimeState,
     /// Extra group member JIDs staged by quick-mention actions (`@todos` / `@admins`)
     /// and merged into the outgoing message's mentions list on send.
     pub extra_mentions: Vec<String>,
@@ -1708,6 +1714,11 @@ impl App {
             create_channel_name: String::new(),
             create_channel_description: String::new(),
             create_channel_pending: false,
+            channel_edit_name: String::new(),
+            channel_edit_description: String::new(),
+            channel_edit_original: Default::default(),
+            channel_update_request: 0,
+            channel_update_pending: false,
             create_community_name: String::new(),
             create_community_description: String::new(),
             create_community_pending: false,
@@ -1905,17 +1916,10 @@ impl App {
             announcer: Default::default(),
             announced_offline: false,
             announced_connecting: false,
-            gb: crate::gb::GbRuntimeState {
-                draft_sched_minutes: 15,
-                draft_ar_start_hour: 0,
-                draft_ar_end_hour: 24,
-                ..Default::default()
-            },
             extra_mentions: Vec::new(),
             file_preview_req: None,
             file_preview_res: None,
         };
-        app.gb.load_statuses(&app.dirs.state.join("statuses.json"));
         crate::emoji::set_style(
             app.settings.gb.emoji_style,
             app.settings.gb.emoji_custom_dir.clone(),
@@ -2096,6 +2100,8 @@ impl App {
 
     /// Drops App-owned pointers into the previous account's chats and media.
     fn clear_account_ui(&mut self) {
+        self.clear_status_editor();
+        self.extra_mentions.clear();
         self.invalidate_composer_undo();
         self.gif_request = self.gif_request.wrapping_add(1);
         self.gif_query.clear();
@@ -2187,6 +2193,15 @@ impl App {
         self.reaction_from_list = false;
         // So does a replied message still loading, as on a chat change.
         self.pending_follow = None;
+    }
+
+    fn clear_status_editor(&mut self) {
+        self.status_viewer = None;
+        self.status_reply_text.clear();
+        self.channel_edit_name.clear();
+        self.channel_edit_description.clear();
+        self.channel_edit_original = Default::default();
+        self.channel_update_pending = false;
     }
 
     fn add_account(&mut self) {
@@ -2890,7 +2905,11 @@ impl App {
         ));
         // Colour emoji in labels, menus, tooltips and text fields; message
         // bodies paint their own over placeholders, which it leaves alone.
-        ctx.add_plugin(crate::emoji::plugin());
+        // The pairing screen defers this until a linked or populated account.
+        if !self.initial_pairing() {
+            crate::emoji::activate(ctx);
+        }
+        crate::theme::pairing_fonts(ctx, self.initial_pairing());
         crate::theme::set_font(ctx, self.settings.font);
         crate::theme::install(ctx);
         // Zoom stays in the settings, so egui must not change it behind the
@@ -2900,11 +2919,6 @@ impl App {
         // bottom panel holding the composer only takes the new height in
         // the next: three passes keep it from showing a frame out of place.
         ctx.options_mut(|options| options.max_passes = std::num::NonZeroUsize::new(3).unwrap());
-        // Load and index the color emoji font outside the frame loop.
-        std::thread::Builder::new()
-            .name("emoji-font".into())
-            .spawn(crate::emoji::warm_up)
-            .ok();
         self.applied_dark = None;
         self.theme_transition = fastframe_theme::Transition::default();
         self.zoom_applied = false;
@@ -2944,6 +2958,16 @@ impl App {
         } else {
             SidebarDisplayMode::CollapsedIconsOnly
         }
+    }
+
+    // A fresh device also passes through Connecting before receiving a QR.
+    pub fn initial_pairing(&self) -> bool {
+        self.locale == Locale::English
+            && !self.has_several_accounts()
+            && self.dialog.is_none()
+            && self.me.is_none()
+            && self.chats.is_empty()
+            && !self.is_connected()
     }
 
     /// Whether the device has linked data, including while offline.
@@ -5668,6 +5692,28 @@ impl App {
                     }
                 }
             }
+            Event::ChannelUpdated {
+                chat,
+                request,
+                result,
+            } => {
+                if !live
+                    || !self.channel_update_pending
+                    || request != self.channel_update_request
+                    || self.dialog != Some(Dialog::EditChannel(chat))
+                {
+                    return;
+                }
+                self.channel_update_pending = false;
+                match result {
+                    Ok(_) => {
+                        self.dialog = None;
+                        let said = crate::i18n::gettext(self.locale, "Channel saved.");
+                        self.toast(said.into_owned());
+                    }
+                    Err(error) => self.toast_error(error),
+                }
+            }
             Event::CommunityCreated { result } => {
                 self.create_community_pending = false;
                 match result {
@@ -6031,7 +6077,14 @@ impl App {
                 }
             }
             LinkStatus::LoggedOut => {
+                self.me = None;
+                self.me_lid = None;
+                self.me_name = None;
+                self.me_about = None;
+                self.gb = Default::default();
+                self.save_gb_statuses();
                 if live {
+                    self.clear_status_editor();
                     self.invalidate_composer_undo();
                 }
                 // Account-scoped lookup results are discarded by the worker.
@@ -9758,6 +9811,10 @@ impl App {
                 preview,
                 delay_secs,
             } => {
+                let Some(owner) = self.queue_owner() else {
+                    self.toast_error("Wait for your account to finish connecting.");
+                    return;
+                };
                 let id = self.settings.gb.next_id();
                 let chat_label = self
                     .chat(&chat)
@@ -9765,6 +9822,7 @@ impl App {
                     .unwrap_or_else(|| self.display_name(&chat));
                 let remind_at = crate::util::now().saturating_add(delay_secs.max(60));
                 self.settings.gb.reminders.push(crate::gb::MessageReminder {
+                    owner: Some(owner),
                     id,
                     chat,
                     chat_label,
@@ -9977,6 +10035,10 @@ impl App {
                 text,
                 delay_secs,
             } => {
+                let Some(owner) = self.queue_owner() else {
+                    self.toast_error("Wait for your account to finish connecting.");
+                    return;
+                };
                 let trimmed = text.trim().to_owned();
                 if trimmed.is_empty() {
                     self.toast_error("Digite a mensagem para agendar.");
@@ -9991,6 +10053,7 @@ impl App {
                         .gb
                         .scheduled_messages
                         .push(crate::gb::ScheduledMessage {
+                            owner: Some(owner),
                             id,
                             chat,
                             chat_label,
@@ -11603,6 +11666,54 @@ impl App {
             Action::DeactivateCommunity(chat) => {
                 self.dialog = None;
                 self.backend.send(Command::DeactivateCommunity(chat));
+            }
+            Action::OpenEditChannel(chat) => {
+                let prefill = self.chat(&chat).map(|known| {
+                    (
+                        known.name.clone(),
+                        known.group_description.clone().unwrap_or_default(),
+                    )
+                });
+                let Some(original) = prefill else {
+                    self.channel_update_pending = false;
+                    return;
+                };
+                self.channel_edit_name.clone_from(&original.0);
+                self.channel_edit_description.clone_from(&original.1);
+                self.channel_edit_original = original;
+                self.channel_update_pending = false;
+                self.dialog = Some(Dialog::EditChannel(chat));
+            }
+            Action::UpdateChannel { chat } => {
+                if !self.channel_update_pending
+                    && matches!(&self.dialog, Some(Dialog::EditChannel(id)) if id == &chat)
+                {
+                    let name = self.channel_edit_name.trim();
+                    if name.is_empty() {
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Give the channel a name first.")
+                                .into_owned(),
+                        );
+                    } else {
+                        let description = self.channel_edit_description.trim();
+                        let original = &self.channel_edit_original;
+                        let name = (name != original.0.trim()).then(|| name.to_owned());
+                        let description =
+                            (description != original.1.trim()).then(|| description.to_owned());
+                        if name.is_none() && description.is_none() {
+                            self.dialog = None;
+                            return;
+                        }
+                        self.channel_update_request = self.channel_update_request.wrapping_add(1);
+                        self.channel_update_pending = true;
+                        self.backend.send(Command::UpdateChannel {
+                            chat,
+                            request: self.channel_update_request,
+                            name,
+                            description,
+                        });
+                    }
+                }
             }
             Action::MuteAllChannels(mute) => {
                 let channels: Vec<ChatId> = self
@@ -13821,6 +13932,10 @@ impl App {
     }
 
     pub fn frame_ui(&mut self, ui: &mut egui::Ui) {
+        if !self.initial_pairing() {
+            crate::theme::pairing_fonts(ui.ctx(), false);
+            crate::emoji::activate(ui.ctx());
+        }
         let ctx = ui.ctx().clone();
         let ctx = &ctx;
         // Some window managers leave a new window behind the last app (#755).
@@ -14873,10 +14988,17 @@ impl App {
         });
     }
 
+    pub(crate) fn queue_owner(&self) -> Option<(AccountId, String)> {
+        self.me
+            .as_ref()
+            .filter(|me| !me.is_empty() && me.as_str() != "me")
+            .map(|me| (self.account().id.clone(), me.clone()))
+    }
+
     /// Queues an asynchronous private write of `statuses.json` off the UI thread.
     fn save_gb_statuses(&mut self) {
         if let Some(json) = self.gb.statuses_json() {
-            let path = self.dirs.state.join("statuses.json");
+            let path = self.account().dirs.state.join("statuses.json");
             self.files
                 .write(&path, json, fastframe_file::Access::Private);
         }
@@ -15039,42 +15161,39 @@ impl App {
             .as_ref()
             .and_then(|chat| self.settings.gb.chat_wallpapers.get(chat))
             .and_then(|wp| wp.image.as_deref());
-        self.gb.chat_wallpaper.sync(wanted_wp, &self.waker);
+        self.accounts[self.active]
+            .gb
+            .chat_wallpaper
+            .sync(wanted_wp, &self.waker);
 
         let now = crate::util::now();
         if now == self.gb.last_tick_sec {
             return;
         }
         self.gb.last_tick_sec = now;
+        let owner = self.queue_owner();
 
         // 1. Dispatch due scheduled messages when connected.
         if !self.settings.gb.scheduled_messages.is_empty() {
             ctx.request_repaint_after(Duration::from_secs(1));
             if self.is_connected() {
-                let mut due = Vec::new();
+                let backend = &self.accounts[self.active].backend;
+                let mut queued = 0;
                 self.settings.gb.scheduled_messages.retain(|item| {
-                    if item.send_at <= now {
-                        due.push(item.clone());
+                    if owner.is_some()
+                        && item.owner == owner
+                        && item.send_at <= now
+                        && backend.enqueue_scheduled(item)
+                    {
+                        queued += 1;
                         false
                     } else {
                         true
                     }
                 });
-                if !due.is_empty() {
+                if queued > 0 {
                     self.mark_settings_dirty();
-                    for item in due {
-                        self.backend.send(Command::SendText {
-                            chat: item.chat.clone(),
-                            text: item.text.clone(),
-                            quoting: None,
-                            mentions: Vec::new(),
-                            preview: None,
-                        });
-                        self.toast(format!(
-                            "Mensagem agendada enviada para {}",
-                            item.chat_label
-                        ));
-                    }
+                    self.toast(format!("Scheduled messages queued: {queued}"));
                 }
             }
         }
@@ -15084,7 +15203,7 @@ impl App {
             ctx.request_repaint_after(Duration::from_secs(1));
             let mut fired = Vec::new();
             self.settings.gb.reminders.retain(|rem| {
-                if rem.remind_at <= now {
+                if owner.is_some() && rem.owner == owner && rem.remind_at <= now {
                     fired.push(rem.clone());
                     false
                 } else {
@@ -17439,6 +17558,121 @@ mod tests {
         app.accounts.push(second);
         app.active = 0;
         (app, commands)
+    }
+
+    #[test]
+    fn scheduled_send_waits_for_its_own_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut other) = two_accounts(directory.path());
+        let (backend, mut owner) = Backend::recording();
+        app.backend = backend;
+        app.me = Some("first@lid".into());
+        app.link = LinkStatus::Connected;
+        let first = app.account().id.clone();
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::GbAddScheduled {
+                chat: "chat@lid".into(),
+                text: "fixture".into(),
+                delay_secs: 60,
+            },
+            &ctx,
+        );
+        app.settings.gb.scheduled_messages[0].send_at = 0;
+        app.switch_account(&AccountId::parse("2").unwrap());
+        app.me = Some("second@lid".into());
+        app.tick_gb(&ctx);
+        assert!(
+            !std::iter::from_fn(|| other.try_recv().ok())
+                .any(|cmd| matches!(cmd, Command::SendText { .. }))
+        );
+        app.switch_account(&first);
+        app.gb.last_tick_sec = 0;
+        app.tick_gb(&ctx);
+        assert_eq!(
+            std::iter::from_fn(|| owner.try_recv().ok())
+                .filter(|cmd| matches!(cmd, Command::SendText { .. }))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn relinking_cannot_dispatch_a_previous_identitys_queue() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        app.me = Some("first@lid".into());
+        app.apply(
+            Action::GbAddScheduled {
+                chat: "chat@lid".into(),
+                text: "fixture".into(),
+                delay_secs: 60,
+            },
+            &ctx,
+        );
+        app.settings.gb.scheduled_messages[0].send_at = 0;
+        app.handle_link(LinkStatus::LoggedOut, true);
+        app.handle_link(LinkStatus::Connected, true);
+        app.tick_gb(&ctx);
+        assert_eq!(app.settings.gb.scheduled_messages.len(), 1);
+        app.me = Some("me".into());
+        assert!(app.queue_owner().is_none());
+    }
+
+    #[test]
+    fn closed_worker_keeps_a_due_message_for_reconnect() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        app.me = Some("first@lid".into());
+        app.link = LinkStatus::Connected;
+        app.backend = Backend::recording().0;
+        app.apply(
+            Action::GbAddScheduled {
+                chat: "chat@lid".into(),
+                text: "fixture".into(),
+                delay_secs: 60,
+            },
+            &ctx,
+        );
+        app.settings.gb.scheduled_messages[0].send_at = 0;
+        app.tick_gb(&ctx);
+        assert_eq!(app.settings.gb.scheduled_messages.len(), 1);
+    }
+
+    #[test]
+    fn initial_connection_keeps_pairing_fonts_until_account_data_arrives() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(directory.path()), Settings::default()).0;
+        app.locale = crate::i18n::Locale::English;
+        app.link = LinkStatus::Connecting;
+        assert!(app.initial_pairing());
+        app.locale = crate::i18n::Locale::ChineseTraditional;
+        assert!(!app.initial_pairing());
+        app.locale = crate::i18n::Locale::English;
+        app.chats
+            .push(crate::model::Chat::new("chat@lid".into(), "Fixture".into()));
+        assert!(!app.initial_pairing());
+        app.chats.clear();
+        app.link = LinkStatus::Connected;
+        assert!(!app.initial_pairing());
+    }
+
+    #[test]
+    fn private_status_state_follows_the_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let first = app.account().id.clone();
+        app.gb.status_selected = Some("private".into());
+        app.status_reply_text = "draft".into();
+        app.switch_account(&AccountId::parse("2").unwrap());
+        assert!(app.gb.status_selected.is_none());
+        assert!(app.status_reply_text.is_empty());
+        app.switch_account(&first);
+        assert_eq!(app.gb.status_selected.as_deref(), Some("private"));
+        app.handle_link(LinkStatus::LoggedOut, true);
+        assert!(app.gb.status_selected.is_none());
     }
 
     #[test]
@@ -22668,6 +22902,85 @@ mod tests {
             commands.try_recv(),
             Ok(Command::DeactivateCommunity(chat)) if chat == "120363012345678901@g.us"
         ));
+    }
+
+    #[test]
+    fn updating_a_channel_sends_the_edit_once() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let mut channel =
+            crate::model::Chat::new("120363000000000001@newsletter".into(), "Old name".into());
+        channel.group_description = Some("Old description".into());
+        app.chats.push(channel);
+        app.apply(
+            Action::OpenEditChannel("120363000000000001@newsletter".into()),
+            &ctx,
+        );
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::EditChannel("120363000000000001@newsletter".into()))
+        );
+        assert_eq!(app.channel_edit_name, "Old name");
+        assert_eq!(app.channel_edit_description, "Old description");
+        app.channel_edit_name = "  New name ".into();
+        let update = || Action::UpdateChannel {
+            chat: "120363000000000001@newsletter".into(),
+        };
+        app.apply(update(), &ctx);
+        let Command::UpdateChannel {
+            chat,
+            request,
+            name,
+            description,
+        } = commands.try_recv().unwrap()
+        else {
+            panic!("expected a channel update")
+        };
+        assert_eq!(chat, "120363000000000001@newsletter");
+        assert_eq!(name.as_deref(), Some("New name"));
+        assert_eq!(
+            description, None,
+            "a rename must leave the server description alone"
+        );
+        app.apply(update(), &ctx);
+        assert!(commands.try_recv().is_err(), "saving twice sends nothing");
+        app.apply(Action::CloseDialog, &ctx);
+        app.apply(Action::OpenEditChannel(chat.clone()), &ctx);
+        app.channel_edit_description.clear();
+        app.apply(update(), &ctx);
+        let Command::UpdateChannel {
+            request: next,
+            name,
+            description,
+            ..
+        } = commands.try_recv().unwrap()
+        else {
+            panic!("expected a description change")
+        };
+        assert_eq!(name, None);
+        assert_eq!(description.as_deref(), Some(""));
+        let saved = |request| Event::ChannelUpdated {
+            chat: chat.clone(),
+            request,
+            result: Ok(()),
+        };
+        app.apply_backend_event(saved(request), true);
+        app.apply_backend_event(saved(next), false);
+        app.apply_backend_event(
+            Event::ChannelUpdated {
+                chat: "other@newsletter".into(),
+                request: next,
+                result: Ok(()),
+            },
+            true,
+        );
+        assert!(app.channel_update_pending);
+        assert_eq!(app.dialog, Some(Dialog::EditChannel(chat.clone())));
+        app.apply_backend_event(saved(next), true);
+        assert!(!app.channel_update_pending);
+        assert!(app.dialog.is_none());
     }
 
     /// Create sends the draft once; WhatsApp's answer opens the group and
@@ -29121,6 +29434,7 @@ mod tests {
             "the bundled font is always there"
         );
         let mut app = app();
+        app.link = LinkStatus::Connected;
         let ctx = egui::Context::default();
         app.attach(&ctx);
         let count = |draw: &dyn Fn(&mut egui::Ui)| {

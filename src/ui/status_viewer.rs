@@ -14,6 +14,10 @@ use crate::i18n::gettext;
 use crate::model::Action;
 use crate::theme::{self, Icon, Palette};
 
+pub(super) fn replying(ctx: &egui::Context) -> bool {
+    ctx.memory(|memory| memory.has_focus(egui::Id::new("status-reply-field")))
+}
+
 /// Draws the viewer over the window while a status is open.
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut viewer) = app.status_viewer.clone() else {
@@ -39,7 +43,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     // The display clock: segments fill as it runs, holding the pointer
     // still pauses it, and running out moves on (or closes at the end).
     let now = ctx.input(|input| input.time);
-    let paused = ctx.input(|input| input.pointer.primary_down());
+    let paused = replying(ctx)
+        || !app.status_reply_text.is_empty()
+        || ctx.input(|input| input.pointer.primary_down());
     viewer.tick(now, paused);
     app.status_viewer = Some(viewer.clone());
     if viewer.expired(&entry) {
@@ -98,7 +104,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
 /// Moves the viewer one entry in `delta`'s direction; stepping past the
 /// last status closes it, like the phone returning to the list.
-fn step(app: &mut App, delta: i32) {
+pub(super) fn step(app: &mut App, delta: i32) {
     let statuses = app.gb.statuses.clone();
     let Some(mut viewer) = app.status_viewer.clone() else {
         return;
@@ -444,6 +450,7 @@ fn bottom_overlay(
                 .unwrap_or_else(|| app.display_name(&entry.sender));
             let field = ui.add(
                 egui::TextEdit::singleline(&mut app.status_reply_text)
+                    .id(egui::Id::new("status-reply-field"))
                     .hint_text(gettext(app.locale, "Reply to {name}…").replace("{name}", &name))
                     .desired_width(ui.available_width() - 86.0)
                     .font(theme::regular(13.5))

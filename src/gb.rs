@@ -19,6 +19,9 @@ pub struct QuickReply {
 /// Scheduled message waiting to be sent when `send_at` (Unix seconds) arrives.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledMessage {
+    /// Older queues have no verified sender and must stay paused.
+    #[serde(default)]
+    pub owner: Option<(crate::model::AccountId, String)>,
     pub id: u64,
     pub chat: ChatId,
     pub chat_label: String,
@@ -43,6 +46,9 @@ pub struct AutoReplyRule {
 /// Reminder attached to a received or sent message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageReminder {
+    /// Both the local slot and linked identity must match.
+    #[serde(default)]
+    pub owner: Option<(crate::model::AccountId, String)>,
     pub id: u64,
     pub chat: ChatId,
     pub chat_label: String,
@@ -1490,13 +1496,13 @@ impl Default for GbRuntimeState {
             draft_phone_msg: String::new(),
             draft_sched_chat: String::new(),
             draft_sched_text: String::new(),
-            draft_sched_minutes: 0,
+            draft_sched_minutes: 15,
             draft_qr_shortcut: String::new(),
             draft_qr_text: String::new(),
             draft_ar_keyword: String::new(),
             draft_ar_reply: String::new(),
             draft_ar_start_hour: 0,
-            draft_ar_end_hour: 0,
+            draft_ar_end_hour: 24,
             draft_ar_groups: false,
             draft_broadcast_text: String::new(),
             draft_broadcast_search: String::new(),

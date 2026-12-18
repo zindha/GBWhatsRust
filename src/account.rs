@@ -20,6 +20,8 @@ use crate::settings::AccountSettings;
 
 /// One WhatsApp account's runtime state.
 pub struct Account {
+    /// Status history, drafts, media reveals and background results for this account.
+    pub gb: crate::gb::GbRuntimeState,
     pub id: AccountId,
     pub dirs: AccountDirs,
     pub settings: AccountSettings,
@@ -186,7 +188,10 @@ impl Account {
             _ => ChatFilter::All,
         };
         let call_filter = crate::model::CallFilter::parse(settings.call_filter.as_deref());
+        let mut gb = crate::gb::GbRuntimeState::default();
+        gb.load_statuses(&dirs.state.join("statuses.json"));
         Self {
+            gb,
             id,
             dirs,
             settings,

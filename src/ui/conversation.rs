@@ -816,6 +816,17 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                     )));
                             }
                             widgets::menu_separator(ui, &palette);
+                            if chat.is_channel()
+                                && chat.admin
+                                && widgets::menu_item(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Pencil),
+                                    crate::i18n::gettext(app.locale, "Edit channel").as_ref(),
+                                )
+                            {
+                                app.actions.push(Action::OpenEditChannel(chat.id.clone()));
+                            }
                             if chat.can_leave(&app.our_ids())
                                 && widgets::menu_item(
                                     ui,
@@ -2443,10 +2454,12 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
                 }
-                let create_poll = crate::i18n::gettext(app.locale, "Create poll");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                if chat.can_send() {
+                    let create_poll = crate::i18n::gettext(app.locale, "Create poll");
+                    if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
+                        app.actions
+                            .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                    }
                 }
             });
     }
@@ -5926,7 +5939,7 @@ fn bubble_frame(
             } else {
                 footer(ui, view, last, slot, starred, pinned, actions);
             }
-            if matches!(message.content, Content::Poll { .. }) {
+            if !view.chat.is_channel() && matches!(message.content, Content::Poll { .. }) {
                 super::polls::results_button(
                     ui,
                     &palette,

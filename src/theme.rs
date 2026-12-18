@@ -693,12 +693,20 @@ fn tabular_family(weight: fastframe_fonts::Weight) -> egui::FontFamily {
 /// Installs fonts, icons, and base style.
 pub fn install(ctx: &egui::Context) {
     install_fonts(ctx);
-    egui_extras::install_image_loaders(ctx);
-    // Served by a loader that never forgets them, so `reduce_texture_memory`
-    // below cannot leave an icon drawn at two sizes without bytes.
-    fastframe_icons::install::<Icon>(ctx);
-    // The drawn caption buttons' fallback glyphs.
-    fastframe_titlebar::install(ctx);
+    let pairing = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("pairing-fonts"))
+            .unwrap_or(false)
+    });
+    if pairing {
+        // The linking screen needs no image, file, GIF, WebP or icon loaders;
+        // only custom drawn window buttons may need the icon set.
+        if fastframe_titlebar::enabled() {
+            install_icon_loaders(ctx);
+        }
+    } else {
+        install_image_loaders(ctx);
+        install_icon_loaders(ctx);
+    }
     // Drop the raw bytes and the decoded pixels once a texture is on the GPU.
     // egui keeps all three copies of every image otherwise, and only ever
     // evicts the textures of SVGs.
@@ -835,13 +843,56 @@ fn primary_font() -> fastframe_fonts::Primary {
     }
 }
 
+/// Defer the installed script fonts only during initial English pairing.
+pub(crate) fn pairing_fonts(ctx: &egui::Context, pairing: bool) {
+    let id = egui::Id::new("pairing-fonts");
+    let previous = ctx.data_mut(|data| {
+        let old = data.get_temp::<bool>(id).unwrap_or(false);
+        if old != pairing {
+            data.insert_temp(id, pairing);
+        }
+        old
+    });
+    if previous && !pairing {
+        install_fonts(ctx);
+        install_image_loaders(ctx);
+        install_icon_loaders(ctx);
+        ctx.request_repaint();
+    }
+}
+
+/// Installs every image loader once the account is linked or has data.
+pub fn install_image_loaders(ctx: &egui::Context) {
+    egui_extras::install_image_loaders(ctx);
+}
+
+/// Installs the SVG, app icon and window button loaders used by screens with
+/// error icons, account controls or a drawn title bar.
+pub fn install_icon_loaders(ctx: &egui::Context) {
+    if !ctx.is_loader_installed(egui_extras::loaders::svg_loader::SvgLoader::ID) {
+        ctx.add_image_loader(std::sync::Arc::new(
+            egui_extras::loaders::svg_loader::SvgLoader::default(),
+        ));
+    }
+    // Served by a loader that never forgets them, so `reduce_texture_memory`
+    // cannot leave an icon drawn at two sizes without bytes.
+    fastframe_icons::install::<Icon>(ctx);
+    // The drawn caption buttons' fallback glyphs.
+    fastframe_titlebar::install(ctx);
+}
+
 /// The chosen interface font at four weights (the platform's, or Inter
 /// where there is none), egui's own fonts behind it, and installed fonts
 /// for the scripts it lacks, hinted as the desktop asks. Inter also draws
 /// the [`tabular`] timers.
 fn install_fonts(ctx: &egui::Context) {
     let primary = primary_font();
+    let pairing = ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::new("pairing-fonts"))
+            .unwrap_or(false)
+    });
     let mut fonts = fastframe_fonts::FontSetup::default()
+        .system_fallbacks(!pairing)
         .primary(primary)
         .definitions();
     add_tabular(&mut fonts);

@@ -11,7 +11,18 @@ use rusqlite::{Connection, OpenFlags};
 use whatsapp_rust::store::SqliteStore;
 
 pub(super) async fn open(path: &Path) -> Result<SqliteStore> {
-    let store = SqliteStore::open(&path.to_string_lossy()).await;
+    // Device reads stay bounded by the writer connection; a second reader
+    // pool costs memory that a single-account desktop client does not need.
+    let store = whatsapp_rust::store::SqliteDatabase::open(
+        &path.to_string_lossy(),
+        whatsapp_rust::store::SqliteDatabaseConfig {
+            cache_size_kib: 64,
+            read_pool_size: 0,
+            ..Default::default()
+        },
+    )
+    .await
+    .map(|database| database.store(1));
     let path = path.to_owned();
     // Also repair after a later migration fails, before returning its error.
     tokio::task::spawn_blocking(move || preserve_legacy_column(&path))

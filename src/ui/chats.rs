@@ -2572,6 +2572,9 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
         app.scroll_route.take(pane)
     };
     // Only the avatars on screen are laid out, however many chats there are.
+    // The outer rail can clip this viewport while it scrolls into view.
+    // Align the row against the full inner viewport, not that transient clip.
+    let viewport = ui.available_rect_before_wrap();
     let output = scroll_area.show_rows(ui, COMPACT_CELL, chats.len(), |ui, range| {
         let mut focused = None;
         if carried != 0.0 {
@@ -2588,6 +2591,21 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::KeepUnread(chat.id.clone()));
             }
             if response.has_focus() {
+                if response.gained_focus()
+                    && ui.ctx().data(|data| {
+                        data.get_temp::<bool>(theme::keyboard_focus_id())
+                            .unwrap_or(false)
+                    })
+                {
+                    let delta = (viewport.top() - response.rect.top()).max(0.0)
+                        + (viewport.bottom() - response.rect.bottom()).min(0.0);
+                    if delta != 0.0 {
+                        ui.scroll_with_delta_animation(
+                            vec2(0.0, delta),
+                            egui::style::ScrollAnimation::none(),
+                        );
+                    }
+                }
                 focused = Some(response);
             }
         }
@@ -2674,8 +2692,6 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response 
     let selected = app.open_chat.as_deref() == Some(chat.id.as_str());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), COMPACT_CELL), Sense::click());
-    // A short window leaves the rail's avatars little more than one row.
-    theme::reveal_focus_in(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,
@@ -2812,6 +2828,17 @@ fn context_menu(app: &mut App, ui: &mut egui::Ui, chat: &Chat, palette: &Palette
     } else {
         crate::i18n::gettext(locale, "Leave group")
     };
+    if chat.is_channel()
+        && chat.admin
+        && widgets::menu_item(
+            ui,
+            palette,
+            Some(Icon::Pencil),
+            crate::i18n::gettext(locale, "Edit channel").as_ref(),
+        )
+    {
+        app.actions.push(Action::OpenEditChannel(chat.id.clone()));
+    }
     if chat.can_leave(&app.our_ids())
         && widgets::menu_item(ui, palette, Some(Icon::LogOut), leave_label.as_ref())
     {

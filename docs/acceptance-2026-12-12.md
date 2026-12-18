@@ -149,8 +149,10 @@ passed from a fixture or demo run.
 - [ ] Own channel: create one from the Channels header (name + optional
   description), post a text update and a photo to it, edit the text post,
   delete it for everyone; a channel you only follow must still show no
-  composer. Rename/description editing and channel picture are not wired
-  yet — note if missed.
+  composer. Rename it and change the description from Edit channel. In a
+  disposable channel, change and remove the photo from channel info. Publish
+  single-answer and multiple-answer polls. Verify both on the phone and
+  remove the test posts. Desktop voting and admin management remain open.
 - [ ] Sidebar hidden (Ctrl+B): Status/Channels stay in the rail above the
   avatar column and keep working.
 

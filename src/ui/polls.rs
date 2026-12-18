@@ -211,6 +211,26 @@ pub fn ballot(
             if ui.is_rect_visible(rect) {
                 question.paint(ui, rect.min, palette.text);
             }
+            if message.chat.ends_with("@newsletter") {
+                for option in options {
+                    widgets::rich_text(
+                        ui,
+                        &format!("• {option}"),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                }
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(
+                        locale,
+                        "Open WhatsApp on your phone to vote and see results.",
+                    ),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+                return;
+            }
             theme::text(
                 ui,
                 if state.selectable == 1 {
@@ -362,6 +382,7 @@ pub fn ballot(
             }
         });
     if enabled
+        && !message.chat.ends_with("@newsletter")
         && state.refresh_needed
         && !state.refreshing
         && ui.is_rect_visible(response.response.rect)

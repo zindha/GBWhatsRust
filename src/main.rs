@@ -87,7 +87,7 @@ struct Cli {
     demo_titlebar: bool,
 
     /// Demo view: `chat`, `phone-menu`, `empty`, `settings`, `login`,
-    /// `pair`, `shortcuts`, `about`, `info`, `mention`, `voice-presence`, `light`, `communities`, `channels`, `createchannel`, `createcommunity`, `statusviewer`, or a comma-separated
+    /// `pair`, `shortcuts`, `about`, `info`, `mention`, `voice-presence`, `light`, `communities`, `channels`, `createchannel`, `createcommunity`, `editchannel`, `statusviewer`, or a comma-separated
     /// mix such as `chat,light`.
     #[cfg(feature = "demo")]
     #[arg(long)]
@@ -489,6 +489,7 @@ fn run() -> eframe::Result<()> {
                     Ok(Box::new(Shell {
                         app,
                         window_recovery_checked: false,
+                        last_activity: std::time::Instant::now(),
                         stalls: Default::default(),
                         transparent,
                         update_receipt: receipt,
@@ -658,11 +659,34 @@ fn native_options(
     }
 }
 
+/// Returns idle resident pages to the operating system without dropping any
+/// committed state or changing what stays cached on disk; they fault back in
+/// harmlessly when the reader returns.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn reclaim_idle_working_set() {
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn SetProcessWorkingSetSize(process: *mut core::ffi::c_void, min: usize, max: usize)
+        -> i32;
+    }
+    // SAFETY: the pseudo-handle names this process; -1 sizes request a trim.
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+fn reclaim_idle_working_set() {}
+
 /// eframe adapter holding the long-lived [`app::App`] for one window; it goes
 /// back to the shell when the window closes.
 struct Shell {
     /// Whether this window's first frame checked that a monitor shows it.
     window_recovery_checked: bool,
+    /// When the last input arrived, or when the window started; the idle
+    /// working-set reclaim waits until this is old enough.
+    last_activity: std::time::Instant,
     /// Logs an update that froze the window for a moment.
     stalls: fastframe_shell::StallWatch,
     /// Whether this window was made transparent, for the Messages theme.
@@ -740,18 +764,30 @@ impl eframe::App for Shell {
         }
     }
 
-    #[cfg(feature = "demo")]
-    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        if let Some(tour) = &mut self.tour {
-            tour.input(&mut self.app, ctx, input);
-        }
-        // Moves the pointer only while it is elsewhere: each move restarts
-        // egui's tooltip delay, so a fake pointer that kept moving in place
-        // would never show one.
-        if let Some(pos) = self.hover
-            && ctx.input(|input| input.pointer.latest_pos()) != Some(pos)
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        // Modern drivers report up to 16384, which makes egui's font atlas
+        // 2 MiB of mostly unused columns. The pairing screen has a small set
+        // of English labels and no photos, so 1024 suffices there; a linked
+        // account gets 2048 for crisp retained media.
+        let limit = if self.app.initial_pairing() {
+            1024
+        } else {
+            2048
+        };
+        input.max_texture_side = Some(input.max_texture_side.map_or(limit, |side| side.min(limit)));
+        #[cfg(feature = "demo")]
         {
-            input.events.push(egui::Event::PointerMoved(pos));
+            if let Some(tour) = &mut self.tour {
+                tour.input(&mut self.app, _ctx, input);
+            }
+            // Moves the pointer only while it is elsewhere: each move restarts
+            // egui's tooltip delay, so a fake pointer that kept moving in place
+            // would never show one.
+            if let Some(pos) = self.hover
+                && _ctx.input(|input| input.pointer.latest_pos()) != Some(pos)
+            {
+                input.events.push(egui::Event::PointerMoved(pos));
+            }
         }
     }
 
@@ -772,6 +808,7 @@ impl eframe::App for Shell {
         let mut stalls = std::mem::take(&mut self.stalls);
         stalls.ui(|| self.window_ui(ui));
         self.stalls = stalls;
+        self.finish_frame(ui.ctx());
     }
 
     /// Saves essential state before the window closes.
@@ -781,6 +818,22 @@ impl eframe::App for Shell {
 }
 
 impl Shell {
+    /// Reclaims resident pages after a stretch without input and wakes once
+    /// at the threshold so an idle window does not keep startup pages hot.
+    fn finish_frame(&mut self, ctx: &egui::Context) {
+        const IDLE_BEFORE_TRIM: std::time::Duration = std::time::Duration::from_secs(15);
+        let now = std::time::Instant::now();
+        if ctx.input(|input| !input.events.is_empty()) {
+            self.last_activity = now;
+        }
+        let idle = now.saturating_duration_since(self.last_activity);
+        if idle >= IDLE_BEFORE_TRIM {
+            reclaim_idle_working_set();
+        } else {
+            ctx.request_repaint_after(IDLE_BEFORE_TRIM - idle);
+        }
+    }
+
     fn window_logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !std::mem::replace(&mut self.window_recovery_checked, true) {
             fastframe_shell::window::recover_offscreen(ctx, frame);

@@ -403,7 +403,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 size_color,
             );
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // The size label arrives asynchronously. Keep the buttons' IDs
+        // independent of how many widgets preceded them in this row.
+        let controls = egui::UiBuilder::new()
+            .id(ui.id().with("review-controls"))
+            .layout(Layout::right_to_left(Align::Center));
+        ui.scope_builder(controls, |ui| {
             ui.add_space(8.0);
             if theme::icon_button(
                 ui,

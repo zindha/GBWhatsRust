@@ -336,13 +336,8 @@ impl Worker {
     pub(super) fn create_poll(&mut self, chat: ChatId, draft: PollDraft) {
         let error = if !self.status.is_connected() {
             Some("Not connected to WhatsApp")
-        } else if ChatKind::from_id(&chat) == ChatKind::Broadcast
-            || self
-                .archive
-                .chat(&chat)
-                .ok()
-                .flatten()
-                .is_some_and(|chat| chat.read_only)
+        } else if !self.destination_writable(&chat)
+            || (ChatKind::from_id(&chat) == ChatKind::Broadcast && !chat.ends_with("@newsletter"))
         {
             Some("Polls cannot be sent to this chat.")
         } else if self.ephemeral_expiration(&chat).is_some() {
@@ -386,6 +381,24 @@ impl Worker {
                     .pn()
                     .ok_or("Not connected to WhatsApp")?
                     .to_non_ad_string();
+                if jid.is_newsletter() {
+                    let sent = client
+                        .newsletter()
+                        .send_poll(
+                            &jid,
+                            &draft.question,
+                            &draft.options,
+                            u32::from(!draft.multiple),
+                        )
+                        .await
+                        .map_err(|_| "Could not publish the channel poll.")?;
+                    return Ok(super::super::CreatedPoll {
+                        id: sent.message_id.to_string(),
+                        secret: Vec::new(),
+                        creator,
+                        recipients,
+                    });
+                }
                 let created = client
                     .polls()
                     .create(
@@ -463,6 +476,12 @@ impl Worker {
             forwarded: false,
             thumbnail: None,
         };
+        // Channel polls are public. They have no encrypted chat voting key.
+        if chat.ends_with("@newsletter") {
+            self.store_message(row, None, None);
+            self.emit(Event::PollCreated { chat, error: None });
+            return;
+        }
         if let Err(error) =
             self.archive
                 .save_poll(&chat, &row.id, &created.creator, &created.secret)
@@ -743,6 +762,44 @@ mod tests {
             timestamp: whatsapp_rust::wacore::time::from_secs(100).unwrap(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn published_channel_poll_is_saved_without_a_private_voting_key() {
+        let (mut worker, events, _commands, _wa) = super::super::receipt_tests::worker();
+        let chat = "120363000000000001@newsletter";
+        worker.archive.ensure_chat(chat, "News").unwrap();
+        worker.archive.set_group_rights(chat, false, true).unwrap();
+        worker.poll_created(
+            chat.into(),
+            PollDraft {
+                question: "Lunch?".into(),
+                options: vec!["Soup".into(), "Rice".into()],
+                multiple: true,
+            },
+            Ok(super::super::super::CreatedPoll {
+                id: "published".into(),
+                creator: worker.me(),
+                secret: vec![],
+                recipients: vec![],
+            }),
+        );
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::PollCreated { error: None, .. }))
+        );
+        let row = worker.archive.message(chat, "published").unwrap().unwrap();
+        assert!(
+            matches!(row.content, Content::Poll { question, options, .. } if question == "Lunch?" && options.len() == 2)
+        );
+        assert!(
+            worker
+                .archive
+                .poll_key(chat, "published")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

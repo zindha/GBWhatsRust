@@ -280,8 +280,7 @@ pub fn available() -> bool {
 
 /// Finds and maps the emoji fonts before the first frame needs them.
 pub fn warm_up() {
-    let _ = noto_emoji();
-    let _ = system_emoji();
+    let _ = current_aspect();
 }
 
 /// The egui plugin that colours the emoji in every other text: labels,
@@ -290,6 +289,20 @@ pub fn warm_up() {
 /// below, so message bodies keep their selectable, copyable placeholders.
 pub fn plugin() -> StyleEmojiPlugin {
     StyleEmojiPlugin::default()
+}
+
+/// Installs the emoji plugin and starts finding the emoji fonts when a window
+/// first needs emoji. The pairing screen skips this: the plugin's per-frame
+/// hook would initialize DirectWrite and parse the bundled font for nothing.
+pub fn activate(ctx: &egui::Context) {
+    if ctx.plugin_opt::<StyleEmojiPlugin>().is_some() {
+        return;
+    }
+    ctx.add_plugin(plugin());
+    std::thread::Builder::new()
+        .name("emoji-font".into())
+        .spawn(warm_up)
+        .ok();
 }
 
 /// Encodes an emoji cluster into hyphen-separated lowercase Unicode codepoints.
@@ -967,7 +980,13 @@ pub fn append(
     format: &TextFormat,
 ) -> usize {
     let start = job.text.len();
-    if !available() {
+    // Plain text must not load the emoji fonts or DirectWrite just because
+    // every line is offered the emoji layout path.
+    if !pieces(text)
+        .iter()
+        .any(|piece| matches!(piece, Piece::Emoji(_)))
+        || !available()
+    {
         job.append(text, 0.0, format.clone());
         return job.text[start..].chars().count();
     }
@@ -1030,7 +1049,11 @@ pub fn editor_job(
 ) -> (egui::text::LayoutJob, Vec<(usize, usize, String)>) {
     let mut job = LayoutJob::default();
     let mut clusters = Vec::new();
-    if !available() {
+    if !pieces(text)
+        .iter()
+        .any(|piece| matches!(piece, Piece::Emoji(_)))
+        || !available()
+    {
         job.append(text, 0.0, format.clone());
         return (job, clusters);
     }

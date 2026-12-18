@@ -52,6 +52,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 | Dialog::JoinGroup
                 | Dialog::JoinChannel
                 | Dialog::CreateChannel
+                | Dialog::EditChannel(_)
                 | Dialog::CreateCommunity
                 | Dialog::CreateSubgroup(_)
                 | Dialog::LinkSubgroup(_)
@@ -144,6 +145,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::JoinChannel => join_channel(app, ui),
                 Dialog::CreateChannel => create_channel(app, ui),
+                Dialog::EditChannel(id) => edit_channel(app, ui, &id),
                 Dialog::CreateCommunity => create_community(app, ui),
                 Dialog::CreateSubgroup(id) => create_subgroup(app, ui, &id),
                 Dialog::LinkSubgroup(id) => link_subgroup(app, ui, &id),
@@ -1583,7 +1585,7 @@ fn create_channel(app: &mut App, ui: &mut egui::Ui) {
         ui,
         crate::i18n::gettext(
             app.locale,
-            "A channel is one-way broadcast from you to your followers. You can post text, photos and polls to it; followers can only react.",
+            "Share text and photo updates with your followers. Only channel admins can post.",
         ),
         theme::regular(13.0),
         palette.secondary,
@@ -1935,6 +1937,88 @@ fn confirm_deactivate_community(app: &mut App, ui: &mut egui::Ui, id: &str) {
     }
     ui.add_space(8.0);
     cancel_row(app, ui);
+}
+
+/// Renames an owned channel and rewrites its description, from fields the
+/// opening action prefilled from the channel.
+fn edit_channel(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Edit channel"),
+        theme::semibold(16.0),
+        palette.text,
+    );
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Name"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    let name_field = ui.add(
+        egui::TextEdit::singleline(&mut app.channel_edit_name)
+            .hint_text(crate::i18n::gettext(app.locale, "Channel name"))
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    if name_field.lost_focus()
+        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        && !app.channel_update_pending
+    {
+        app.actions.push(Action::UpdateChannel {
+            chat: id.to_owned(),
+        });
+    }
+    ui.add_space(6.0);
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Description"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
+    ui.add(
+        egui::TextEdit::multiline(&mut app.channel_edit_description)
+            .hint_text(crate::i18n::gettext(
+                app.locale,
+                "What this channel posts (optional)",
+            ))
+            .desired_rows(3)
+            .desired_width(f32::INFINITY)
+            .font(theme::regular(13.5))
+            .text_color(palette.text),
+    );
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let saving = app.channel_update_pending;
+            let label = if saving {
+                crate::i18n::gettext(app.locale, "Saving…").into_owned()
+            } else {
+                crate::i18n::gettext(app.locale, "Save").into_owned()
+            };
+            let save = ui
+                .add_enabled_ui(!saving && !app.channel_edit_name.trim().is_empty(), |ui| {
+                    theme::pill_button(ui, &palette, &label, true)
+                });
+            if save.inner.clicked() {
+                app.actions.push(Action::UpdateChannel {
+                    chat: id.to_owned(),
+                });
+            }
+            if theme::pill_button(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Cancel"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
 }
 
 fn cancel_row(app: &mut App, ui: &mut egui::Ui) {

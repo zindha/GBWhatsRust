@@ -2789,6 +2789,8 @@ pub enum Dialog {
     JoinChannel,
     /// Creates a channel from the create dialog's name and description.
     CreateChannel,
+    /// Edits an owned channel's name and description.
+    EditChannel(ChatId),
     /// Creates a community from the create dialog.
     CreateCommunity,
     /// Adds a subgroup to this community.
@@ -3551,6 +3553,12 @@ pub enum Action {
     JoinChannel,
     /// Creates the channel described in the create dialog.
     CreateChannel,
+    /// Opens the edit dialog for a channel, prefilled from it.
+    OpenEditChannel(ChatId),
+    /// Saves the edit dialog's channel name and description.
+    UpdateChannel {
+        chat: ChatId,
+    },
     /// Creates the community described in the create dialog.
     CreateCommunity,
     /// Adds a subgroup to a community.

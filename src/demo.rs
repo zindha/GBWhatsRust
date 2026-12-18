@@ -3717,6 +3717,17 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.show_communities = true;
                 app.dialog = Some(Dialog::CreateCommunity);
             }
+            // The edit-channel dialog for the demo's owned channel.
+            "editchannel" => {
+                if let Some(position) = app.chats.iter().position(|chat| chat.is_channel()) {
+                    let id = app.chats[position].id.clone();
+                    app.chats[position].admin = true;
+                    app.chats[position].group_description =
+                        Some("Weekly Rust news, builds and release notes.".into());
+                    app.open_chat = Some(id.clone());
+                    app.actions.push(crate::model::Action::OpenEditChannel(id));
+                }
+            }
             // The create-channel dialog over the Channels list.
             "createchannel" => {
                 app.sidebar_visible = true;
@@ -26142,6 +26153,52 @@ mod rail_tests {
         let create = stop_rect(&ctx, Stop::NewChat).expect("the create community button");
         click(&mut app, &ctx, 1180.0, create.center());
         assert_eq!(app.dialog, Some(Dialog::CreateCommunity));
+    }
+
+    #[test]
+    fn status_reply_keeps_spaces_arrows_and_time_for_typing() {
+        let (mut app, ctx) = open("statusviewer", false);
+        let field = recorded(&ctx, egui::Id::new("status-reply-field")).unwrap();
+        click(&mut app, &ctx, 1180.0, field.center());
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Text("Nice".into())],
+        );
+        let viewer = app.status_viewer.as_mut().unwrap();
+        viewer.ticked_at = Some(-20.0);
+        for key in [
+            egui::Key::Space,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowLeft,
+        ] {
+            frame(
+                &mut app,
+                &ctx,
+                1180.0,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert_eq!(app.status_viewer.as_ref().unwrap().index, 0);
+            assert!(app.status_reply_text.starts_with("Nice"));
+        }
+    }
+
+    #[test]
+    fn channel_tools_offer_poll_publishing() {
+        let (mut app, ctx) = open("editchannel", false);
+        app.dialog = None;
+        app.composer_tools_open = true;
+        frame(&mut app, &ctx, 1180.0, vec![]);
+        let texts = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), vec![]);
+        assert!(texts.iter().any(|text| text == "Send files"));
+        assert!(texts.iter().any(|text| text == "Create poll"));
     }
 
     #[test]

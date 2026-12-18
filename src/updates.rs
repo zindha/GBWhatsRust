@@ -74,10 +74,15 @@ pub struct DistroPrepared {
     pub staging_dir: PathBuf,
 }
 
+/// Whether a trusted release feed and signing publisher are configured.
+pub fn configured() -> bool {
+    !CONFIG.repository.is_empty() && CONFIG.publisher_key.is_some()
+}
+
 /// Reject release operations before network, filesystem, or process side effects.
 fn require_trusted_publisher() -> Result<()> {
     ensure!(
-        !CONFIG.repository.is_empty() && CONFIG.publisher_key.is_some(),
+        configured(),
         "Automatic GBWhatsRust updates are unavailable: no trusted release repository and signing publisher are configured. Install a verified GBWhatsRust build manually. ZapFast and ZapFast Plus releases are not GBWhatsRust updates."
     );
     Ok(())

@@ -519,7 +519,7 @@ fn productivity_section(app: &App) -> Section {
                         .text_color(palette.text),
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut app.gb.draft_phone_msg)
+                    egui::TextEdit::singleline(&mut app.accounts[app.active].gb.draft_phone_msg)
                         .hint_text(gettext(app.locale, "Optional message…").as_ref())
                         .desired_width(210.0)
                         .font(theme::regular(13.0))
@@ -709,7 +709,7 @@ fn productivity_section(app: &App) -> Section {
                         .text_color(palette.text),
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut app.gb.draft_qr_text)
+                    egui::TextEdit::singleline(&mut app.accounts[app.active].gb.draft_qr_text)
                         .hint_text(gettext(app.locale, "Quick reply text…").as_ref())
                         .desired_width(250.0)
                         .font(theme::regular(12.5))
@@ -796,14 +796,14 @@ fn productivity_section(app: &App) -> Section {
             }
             ui.horizontal_wrapped(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut app.gb.draft_ar_keyword)
+                    egui::TextEdit::singleline(&mut app.accounts[app.active].gb.draft_ar_keyword)
                         .hint_text(gettext(app.locale, "Keyword (empty = all)").as_ref())
                         .desired_width(145.0)
                         .font(theme::regular(12.5))
                         .text_color(palette.text),
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut app.gb.draft_ar_reply)
+                    egui::TextEdit::singleline(&mut app.accounts[app.active].gb.draft_ar_reply)
                         .hint_text(gettext(app.locale, "Auto-reply text…").as_ref())
                         .desired_width(195.0)
                         .font(theme::regular(12.5))
@@ -834,7 +834,7 @@ fn productivity_section(app: &App) -> Section {
                         .suffix("h"),
                 );
                 ui.checkbox(
-                    &mut app.gb.draft_ar_groups,
+                    &mut app.accounts[app.active].gb.draft_ar_groups,
                     gettext(app.locale, "Include groups").as_ref(),
                 );
                 if theme::soft_button(
@@ -883,15 +883,17 @@ fn productivity_section(app: &App) -> Section {
             );
             theme::text(
                 ui,
-                gettext(app.locale, "Sent automatically at the scheduled time while GBWhatsRust is open (also available in the chat menu)."),
+                gettext(app.locale, "Queued when this account is active and connected, at or after the scheduled time."),
                 theme::regular(12.0),
                 palette.secondary,
             );
-            if app.settings.gb.scheduled_messages.is_empty() {
+            let owner = app.queue_owner();
+            let mut scheduled = app.settings.gb.scheduled_messages.iter().filter(|item| owner.is_some() && item.owner == owner).peekable();
+            if scheduled.peek().is_none() {
                 theme::text(ui, gettext(app.locale, "No scheduled messages."), theme::regular(12.0), palette.dim);
             } else {
                 let mut cancel_id = None;
-                for item in &app.settings.gb.scheduled_messages {
+                for item in scheduled {
                     ui.horizontal(|ui| {
                         theme::text(
                             ui,
@@ -941,11 +943,13 @@ fn productivity_section(app: &App) -> Section {
                 theme::regular(12.0),
                 palette.secondary,
             );
-            if app.settings.gb.reminders.is_empty() {
+            let owner = app.queue_owner();
+            let mut reminders = app.settings.gb.reminders.iter().filter(|item| owner.is_some() && item.owner == owner).peekable();
+            if reminders.peek().is_none() {
                 theme::text(ui, gettext(app.locale, "No pending reminders."), theme::regular(12.0), palette.dim);
             } else {
                 let mut cancel_rem = None;
-                for rem in &app.settings.gb.reminders {
+                for rem in reminders {
                     ui.horizontal(|ui| {
                         theme::text(
                             ui,
@@ -3439,7 +3443,7 @@ fn show_broadcast_dialog(app: &mut App, ui: &mut egui::Ui) {
         palette.secondary,
     );
     ui.add(
-        egui::TextEdit::singleline(&mut app.gb.draft_broadcast_search)
+        egui::TextEdit::singleline(&mut app.accounts[app.active].gb.draft_broadcast_search)
             .hint_text(gettext(app.locale, "Filter chats…").as_ref())
             .desired_width(f32::INFINITY)
             .font(theme::regular(13.0))
@@ -3468,7 +3472,7 @@ fn show_broadcast_dialog(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     ui.add(
-        egui::TextEdit::multiline(&mut app.gb.draft_broadcast_text)
+        egui::TextEdit::multiline(&mut app.accounts[app.active].gb.draft_broadcast_text)
             .hint_text(gettext(app.locale, "Type the message to broadcast…").as_ref())
             .desired_width(f32::INFINITY)
             .desired_rows(3)
@@ -3518,7 +3522,7 @@ fn show_schedule_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         palette.text,
     );
     ui.add(
-        egui::TextEdit::multiline(&mut app.gb.draft_sched_text)
+        egui::TextEdit::multiline(&mut app.accounts[app.active].gb.draft_sched_text)
             .hint_text(gettext(app.locale, "Message to send…").as_ref())
             .desired_width(f32::INFINITY)
             .desired_rows(3)

@@ -4322,7 +4322,7 @@ impl Worker {
             return;
         }
         self.reveal_private_content();
-        if !self.privacy_warned {
+        if !self.privacy_warned && self.archive.chats().is_ok_and(|chats| !chats.is_empty()) {
             self.privacy_warned = true;
             self.emit(Event::Info(
                 "Couldn't confirm which chats are locked on your phone yet. Chats locked there may appear until they sync."
@@ -5521,7 +5521,7 @@ impl Worker {
                                             (channel.jid.to_string(), channel.name.clone())
                                         })
                                         .collect();
-                                    let admins = list
+                                    let details = list
                                         .iter()
                                         .map(|channel| {
                                             (
@@ -5533,6 +5533,7 @@ impl Worker {
                                                             | whatsapp_rust::NewsletterRole::Admin
                                                     )
                                                 ),
+                                                channel.description.clone(),
                                             )
                                         })
                                         .collect();
@@ -5544,7 +5545,10 @@ impl Worker {
                                         .collect();
                                     let _ =
                                         channels.send(Command::ChannelNames { generation, names });
-                                    let _ = channels.send(Command::ChannelAdmins(admins));
+                                    let _ = channels.send(Command::ChannelDetails {
+                                        generation,
+                                        channels: details,
+                                    });
                                     let _ = channels.send(Command::ChannelMutes(mutes));
                                     let _ = channels.send(Command::ChannelPictures(Some(pictures)));
                                 }
@@ -9485,7 +9489,7 @@ impl Worker {
             } => self.change_group_member(chat, member, change),
             Command::GroupManaged { chat, answer } => self.group_managed(chat, answer),
             Command::PickGroupPicture(chat) => {
-                if !self.may_edit_group(&chat) {
+                if !self.may_edit_picture(&chat) {
                     return;
                 }
                 let commands = self.commands.clone();
@@ -9493,7 +9497,7 @@ impl Worker {
                 let waker = self.waker.clone();
                 tokio::task::spawn_blocking(move || {
                     let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a group photo")
+                        .set_title("Choose a photo")
                         .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif"])
                         .pick_file()
                     else {
@@ -10148,6 +10152,7 @@ impl Worker {
             Command::ChannelJoined { result } => {
                 let result = result.inspect(|answer| {
                     self.ensure_chat(&answer.id, Some(&answer.name));
+                    self.cache_channel_description(&answer.id, &answer.description);
                     self.emit_chat(&answer.id);
                 });
                 self.emit(Event::ChannelJoined { result });
@@ -10171,7 +10176,7 @@ impl Worker {
                         Ok::<_, whatsapp_rust::NewsletterError>(crate::model::ChannelJoinAnswer {
                             id: created.jid.to_string(),
                             name: created.name,
-                            description: created.description.unwrap_or_default(),
+                            description: created.description.or(description).unwrap_or_default(),
                         })
                     }
                     .await
@@ -10182,6 +10187,7 @@ impl Worker {
             Command::ChannelCreated { result } => {
                 let result = result.inspect(|answer| {
                     self.ensure_chat(&answer.id, Some(&answer.name));
+                    self.cache_channel_description(&answer.id, &answer.description);
                     let _ = self.archive.set_group_rights(&answer.id, false, true);
                     self.emit_chat(&answer.id);
                 });
@@ -10372,6 +10378,62 @@ impl Worker {
                     self.emit_chat(&chat);
                 });
                 self.emit(Event::CommunityDeactivated { chat, result });
+            }
+            Command::UpdateChannel {
+                chat,
+                request,
+                name,
+                description,
+            } => {
+                let link = (self.client.clone(), Self::jid_of(&chat));
+                let (Some(client), Some(jid)) = link else {
+                    self.emit(Event::ChannelUpdated {
+                        chat,
+                        request,
+                        result: Err("GBWhatsRust is not connected to WhatsApp".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = async {
+                        let updated = client
+                            .newsletter()
+                            .update(&jid, name.as_deref(), description.as_deref())
+                            .await?;
+                        Ok::<_, whatsapp_rust::NewsletterError>((
+                            updated.name,
+                            updated.description.or(description),
+                        ))
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelUpdated {
+                        chat,
+                        request,
+                        result,
+                    });
+                });
+            }
+            Command::ChannelUpdated {
+                chat,
+                request,
+                result,
+            } => {
+                let result = result.map(|(name, description)| {
+                    if !name.is_empty() && self.archive.rename_chat(&chat, &name).is_err() {
+                        log::warn!("could not cache the updated channel name");
+                    }
+                    if let Some(description) = description {
+                        self.cache_channel_description(&chat, &description);
+                    }
+                    self.emit_chat(&chat);
+                });
+                self.emit(Event::ChannelUpdated {
+                    chat,
+                    request,
+                    result,
+                });
             }
             Command::JoinSubgroup {
                 community,
@@ -10642,6 +10704,12 @@ impl Worker {
                 self.stickers_synced(complete, manual);
             }
             Command::CheckForUpdates => {
+                if !crate::updates::configured() {
+                    log::debug!(
+                        "could not check for a newer release: Automatic GBWhatsRust updates are unavailable"
+                    );
+                    return;
+                }
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 tokio::task::spawn_blocking(move || match crate::updates::check_for_update() {
@@ -11146,13 +11214,27 @@ impl Worker {
                     }
                 }
             }
-            Command::ChannelAdmins(list) => {
-                for (chat, can_post) in list {
+            Command::ChannelDetails {
+                generation,
+                channels,
+            } => {
+                if generation != self.channel_list_generation {
+                    return;
+                }
+                for (chat, can_post, description) in channels {
                     let Ok(Some(known)) = self.archive.chat(&chat) else {
                         continue;
                     };
+                    let changed = description
+                        .as_deref()
+                        .filter(|text| Some(*text) != known.group_description.as_deref());
+                    if let Some(text) = changed {
+                        self.cache_channel_description(&chat, text);
+                    }
                     if known.admin != can_post {
                         let _ = self.archive.set_group_rights(&chat, false, can_post);
+                    }
+                    if changed.is_some() || known.admin != can_post {
                         self.emit_chat(&chat);
                     }
                 }
@@ -11630,13 +11712,26 @@ impl Worker {
     }
 
     /// Sets the group's photo to a prepared JPEG, or removes it.
+    fn may_edit_picture(&mut self, chat: &str) -> bool {
+        if !chat.ends_with("@newsletter") {
+            return self.may_edit_group(chat);
+        }
+        if self.destination_writable(chat) {
+            return true;
+        }
+        self.emit(Event::Error(
+            "Only channel admins can change this photo.".into(),
+        ));
+        false
+    }
+
     fn set_group_picture(&mut self, chat: ChatId, jpeg: Option<Vec<u8>>) {
-        if !self.may_edit_group(&chat) {
+        if !self.may_edit_picture(&chat) {
             return;
         }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             self.emit(Event::Error(
-                "Connect to WhatsApp to change the group's photo.".to_owned(),
+                "Connect to WhatsApp to change the photo.".to_owned(),
             ));
             return;
         };
@@ -11653,12 +11748,21 @@ impl Worker {
         let waker = self.waker.clone();
         tokio::spawn(async move {
             let removed = jpeg.is_none();
-            let result = match jpeg {
-                Some(jpeg) => client.groups().set_profile_picture(jid, jpeg).await,
-                None => client.groups().remove_profile_picture(jid).await,
-            }
-            .map(|_| ())
-            .map_err(|error| error.to_string());
+            let result = if jid.is_newsletter() {
+                match jpeg {
+                    Some(jpeg) => client.newsletter().set_picture(&jid, &jpeg).await,
+                    None => client.newsletter().remove_picture(&jid).await,
+                }
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+            } else {
+                match jpeg {
+                    Some(jpeg) => client.groups().set_profile_picture(jid, jpeg).await,
+                    None => client.groups().remove_profile_picture(jid).await,
+                }
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+            };
             let _ = commands.send(Command::GroupEdited {
                 chat,
                 edit: GroupEdit::Picture { removed },
@@ -11708,6 +11812,12 @@ impl Worker {
             // metadata, so a newer change is never overwritten and no notice
             // is invented here.
             (Ok(()), GroupEdit::Timer(_)) => self.request_group_info(&chat, true),
+            (Err(_), GroupEdit::Picture { .. }) if chat.ends_with("@newsletter") => {
+                self.emit(Event::Error(
+                    "Could not update the channel photo. Check your admin rights and connection."
+                        .into(),
+                ));
+            }
             (Err(error), edit) => {
                 let refused = group_edit_refused(&error);
                 log::warn!(
@@ -12480,6 +12590,16 @@ impl Worker {
                 Ok(None) => ChatKind::from_id(chat) != ChatKind::Broadcast,
                 Err(_) => false,
             }
+    }
+
+    fn cache_channel_description(&self, chat: &str, description: &str) {
+        if self
+            .archive
+            .set_group_description(chat, description)
+            .is_err()
+        {
+            log::warn!("could not cache the channel description");
+        }
     }
 
     /// A locked chat accepts messages written in it, but never a forward:
@@ -21178,6 +21298,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn channel_creation_keeps_the_description_for_editing() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        let id = "120363000000000001@newsletter";
+        worker
+            .handle_command(Command::ChannelCreated {
+                result: Ok(crate::model::ChannelJoinAnswer {
+                    id: id.into(),
+                    name: "News".into(),
+                    description: "Local events".into(),
+                }),
+            })
+            .await;
+        let chat = worker.archive.chat(id).unwrap().unwrap();
+        assert_eq!(chat.group_description.as_deref(), Some("Local events"));
+    }
+
+    #[tokio::test]
     async fn channel_names_from_the_server_replace_the_bare_id_and_stay() {
         let (mut worker, _events, _, _) = receipt_tests::worker();
         const CHANNEL: &str = "120363000000000001@newsletter";
@@ -21553,8 +21690,30 @@ mod tests {
     }
 
     #[test]
+    fn unconfirmed_privacy_without_chats_does_not_warn() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        unconfirmed(&mut worker);
+        worker.privacy_reveal_at = Some(Instant::now());
+        worker.reveal_unconfirmed_after_grace();
+        assert!(worker.privacy_ready);
+        assert!(!worker.privacy_warned);
+        assert!(
+            events
+                .try_iter()
+                .all(|event| !matches!(event, Event::Info(_)))
+        );
+    }
+
+    #[test]
     fn unconfirmed_privacy_shows_content_after_the_grace_period() {
         let (mut worker, events, _, _) = receipt_tests::worker();
+        worker
+            .archive
+            .upsert_chat(&crate::model::Chat::new(
+                "fixture@lid".into(),
+                "Fixture".into(),
+            ))
+            .unwrap();
         unconfirmed(&mut worker);
         worker.reveal_unconfirmed_after_grace();
         assert!(!worker.privacy_ready);
@@ -24717,6 +24876,25 @@ mod receipt_tests {
             Some(1),
             "older metadata cannot undo it"
         );
+    }
+
+    #[tokio::test]
+    async fn channel_photo_requires_current_posting_rights() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let chat = "120363000000000001@newsletter";
+        worker.archive.ensure_chat(chat, "News").unwrap();
+        for admin in [false, true, false] {
+            worker.archive.set_group_rights(chat, false, admin).unwrap();
+            worker
+                .handle_command(Command::SetGroupPicture {
+                    chat: chat.into(),
+                    jpeg: None,
+                })
+                .await;
+            let answer = errors(&events);
+            assert_eq!(answer.len(), 1);
+            assert_eq!(answer[0].starts_with("Connect to WhatsApp"), admin);
+        }
     }
 
     #[tokio::test]

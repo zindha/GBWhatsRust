@@ -10988,7 +10988,9 @@ impl Worker {
                         self.emit(Event::ChannelAdminInfo {
                             chat,
                             result: Err(match failure {
-                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                                crate::group_admin::Failure::Offline => {
+                                    "Not connected to WhatsApp".to_owned()
+                                }
                                 _ => format!(
                                     "Could not load channel admin info ({})",
                                     failure.kind()
@@ -11018,7 +11020,9 @@ impl Worker {
                                         .as_ref()
                                         .map(ToString::to_string)
                                         .unwrap_or_else(|| f.jid.to_string());
-                                    let jid = new_group::canonical_jid(&raw, &lid_to_pn);
+                                    let jid = Self::jid_of(&raw)
+                                        .map(|j| new_group::canonical_jid(&j, &lid_to_pn))
+                                        .unwrap_or(raw);
                                     crate::model::ChannelFollower {
                                         jid,
                                         display_name: f.display_name,

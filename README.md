@@ -14,7 +14,7 @@
   <a href="https://github.com/zindha/GBWhatsRust/stargazers"><img src="https://img.shields.io/github/stars/zindha/GBWhatsRust" alt="Stars"></a>
 </p>
 
-GBWhatsRust is built from **ZapFast Plus v0.24.0** (commit `1f8ffe232eeca60cc1e5b53a8cbe2b04389400c7`), the personal MIT-licensed fork of upstream ZapFast, with the GBWhatsRust product identity and a GBWhatsApp-style green theme by default. It links to your WhatsApp account as a companion device — no phone automation, no web wrapper: a native Rust/egui application talking the WhatsApp protocol directly.
+GBWhatsRust is a native WhatsApp linked-device client for Windows, built with Rust and egui. It uses a GBWhatsApp-style green theme by default and links to your WhatsApp account as a companion device — no phone automation, no web wrapper.
 
 ## Screenshots
 
@@ -119,33 +119,31 @@ cargo run --locked --target-dir target\plus-base --features demo -j 1 --bin gbwh
 
 ## Profiles, storage and updates
 
-- GBWhatsRust uses its **own profile** (`ProjectDirs("org", "WhatsRust", "WhatsRust-Plus")`) and deliberately does **not** import history, drafts, settings or sessions from ZapFast, FastsApp, FastWhatsApp or the previous WhatsRust app. Link a new account from WhatsApp → Linked devices when the QR appears. Do not copy archive databases between profiles by hand.
-- An isolated profile can be used with a separate data directory, e.g. `.\Start-GBWhatsRust.cmd --data-dir "D:\GBWhatsRust Profiles\Plus Test"`. An explicit `quit` subcommand targets that profile's running instance.
-- The archive stays SQLCipher-encrypted with its key in your OS keyring (inherited from the base app). That does not encrypt every attachment or exported backup — be careful with plaintext exports.
-- There is **no auto-update publisher yet**: update checks explain that manual installation is required, and ZapFast/ZapFast Plus releases can never overwrite GBWhatsRust. Watch Releases for new builds.
+- GBWhatsRust uses its own GBWhatsRust profile and data folders, separate from other WhatsApp clients. Link a new account from WhatsApp -> Linked devices when the QR appears. Do not copy archive databases between profiles by hand.
+- For an isolated profile, use a separate data directory, e.g. `.\Start-GBWhatsRust.cmd --data-dir "D:\GBWhatsRust Profiles\Test"`. An explicit `quit` subcommand targets that profile's running instance.
+- The archive stays SQLCipher-encrypted with its key in your OS keyring. That does not encrypt every attachment or exported backup - be careful with plaintext exports.
+- There is **no auto-update publisher yet**: update checks explain that manual installation is required. Watch Releases for new builds.
 
 ## Project status
 
 - Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md` and `docs/acceptance-2026-12-12.md` for the running record.
-- QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows in December 2025; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
+- QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
 
   | App | Working set median (post-trim) | Private bytes median |
   |---|---:|---:|
-  | **GBWhatsRust 0.24.0** | 9.4–9.5 MiB after idle working-set trim (~95 MiB before trim) | **87.4–87.6 MiB** |
-  | ZapFast Plus 0.24.0 | 149.8–153.7 MiB | 117.0–126.2 MiB |
-  | ZapFast v0.21.3 (recorded comparator) | 143.1 MiB | 109.5 MiB |
-  | WhatsApp Desktop 2.2648.101.0 | 595–982 MiB | 626–653 MiB |
+  | **GBWhatsRust 0.24.0** | 9.4-9.5 MiB after idle working-set trim (~95 MiB before trim) | **87.4-87.6 MiB** |
+  | WhatsApp Desktop 2.2648.101.0 (whole Electron tree) | 595-982 MiB | 626-653 MiB |
 
-  The **9.4–9.5 MiB** figure is the post-trim working set (Windows releases idle pages); the meaningful committed-memory figure is **87.4–87.6 MiB private bytes**. GBWhatsRust is the only one under the strict gate limits (95.207 / 87.699 MiB), with under 0.3 MiB of private-bytes margin. Its defining foreground 1280×800 run remains unverified because a Windows Security secure-desktop prompt blocked it on the test machine. WhatsApp Desktop is multi-process Electron, so its row sums the whole tree; ZapFast Plus was built from the pinned v0.24.0 source to measure it.
-- Live paired-account acceptance (calls, status audiences, channel/community operations) is **in progress** — offline fixtures and demo builds prove the UI and plumbing, not server behavior. Working through `docs/acceptance-2026-12-12.md` section by section.
+  The **9.4-9.5 MiB** figure is the post-trim working set (Windows releases idle pages); the meaningful committed-memory figure is **87.4-87.6 MiB private bytes**. The defining foreground 1280x800 run remains unverified because a Windows Security secure-desktop prompt blocked it on the test machine.
+- Live paired-account acceptance (calls, status audiences, channel/community operations) is **in progress** ? offline fixtures and demo builds prove the UI and plumbing, not server behavior. Working through `docs/acceptance-2026-12-12.md` section by section.
 - Known limits: promoting/adding channel admins is not exposed by the current WhatsApp newsletter API (demote/owner-change are wired but need live verification), desktop channel voting/results, screen sharing, scheduled calls/events, Meta AI, and usernames. Status-reply quoting and community/channel management flows are implemented in code but still need paired-account verification. Several items depend on SDK/protocol support.
 
-## About this fork
+## Built with
 
-GBWhatsRust is an unofficial fork of [lucasapolinarioo/zapfast-plus](https://github.com/lucasapolinarioo/zapfast-plus) (itself a personal fork of [crmne/zapfast](https://github.com/crmne/zapfast)), made with Rust, [egui](https://www.egui.rs), [fastframe](https://fastframe.dev) and [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). The pinned upstream source is preserved under `.migration/plus-source` in this workspace (not tracked in git). Original copyright, license terms and third-party notices remain in [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+GBWhatsRust is built with Rust, [egui](https://www.egui.rs), [fastframe](https://fastframe.dev) and [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). Original copyright, license terms and third-party notices remain in [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Disclaimer and license
 
-Using an unofficial WhatsApp client may violate WhatsApp's terms of service and carries account suspension risk. Use at your own risk. WhatsApp is a trademark of WhatsApp LLC. This project is not affiliated with WhatsApp, Meta, ZapFast or ZapFast Plus.
+Using an unofficial WhatsApp client may violate WhatsApp's terms of service and carries account suspension risk. Use at your own risk. WhatsApp is a trademark of WhatsApp LLC. This project is not affiliated with WhatsApp or Meta.
 
 Licensed under the [MIT License](LICENSE). Notification sounds in `assets/sounds/` come from [Pidgin](https://pidgin.im) under the GPL-2.0 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).

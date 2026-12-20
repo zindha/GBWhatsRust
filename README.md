@@ -126,7 +126,7 @@ cargo run --locked --target-dir target\plus-base --features demo -j 1 --bin gbwh
 
 ## Project status
 
-- Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md`, `progress.md` and `docs/acceptance-2026-12-12.md` for the running record.
+- Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md` and `docs/acceptance-2026-12-12.md` for the running record.
 - QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows in December 2025; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
 
   | App | Working set median (post-trim) | Private bytes median |

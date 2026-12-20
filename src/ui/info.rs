@@ -1833,10 +1833,6 @@ fn channel_admins(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let locale = app.locale;
     let loading = app.gb.channel_admin_loading.contains(id);
     let info = app.gb.channel_admin_info.get(id).cloned();
-    if info.is_none() && !loading {
-        app.actions
-            .push(Action::GbFetchChannelAdminInfo(id.to_owned()));
-    }
     ui.horizontal(|ui| {
         theme::text(
             ui,
@@ -1934,6 +1930,14 @@ fn channel_admins(app: &mut App, ui: &mut egui::Ui, id: &str) {
                                     participant: follower.jid.clone(),
                                 });
                             }
+                        } else if role_lc == "subscriber" || role_lc.is_empty() {
+                            // No promote/add-admin API exists in whatsapp-rust newsletter client.
+                            theme::text(
+                                ui,
+                                crate::i18n::gettext(locale, "No promote API"),
+                                theme::regular(11.0),
+                                palette.dim,
+                            );
                         }
                     });
                 });

@@ -10550,6 +10550,9 @@ impl Worker {
                     result,
                 });
                 if refresh {
+                    let _ = self
+                        .commands
+                        .send(Command::FetchChannelAdminInfo(chat.clone()));
                     self.request_group_info(&chat, true);
                 }
             }

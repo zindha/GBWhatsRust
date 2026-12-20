@@ -127,18 +127,18 @@ cargo run --locked --target-dir target\plus-base --features demo -j 1 --bin gbwh
 ## Project status
 
 - Full test suite at cutover: **2678 passed, 0 failed, 14 ignored** (lib, bin, integration, examples), strict clippy clean; new features since then are covered by targeted tests. See `docs/status.md`, `progress.md` and `docs/acceptance-2026-12-12.md` for the running record.
-- QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows in December 2026; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
+- QR-idle memory (whole process tree, fresh/unlinked profile, 20 s warmup + 10 s idle, non-foreground, measured on Windows in December 2025; see `docs/qa-2026-12-14.md` and `docs/parity/quality-gates.md`):
 
-  | App | Working set median | Private bytes median |
+  | App | Working set median (post-trim) | Private bytes median |
   |---|---:|---:|
-  | **GBWhatsRust 0.24.0** | 9.4–9.5 MiB after idle trim (~95 MiB before) | **87.4–87.6 MiB** |
+  | **GBWhatsRust 0.24.0** | 9.4–9.5 MiB after idle working-set trim (~95 MiB before trim) | **87.4–87.6 MiB** |
   | ZapFast Plus 0.24.0 | 149.8–153.7 MiB | 117.0–126.2 MiB |
   | ZapFast v0.21.3 (recorded comparator) | 143.1 MiB | 109.5 MiB |
   | WhatsApp Desktop 2.2648.101.0 | 595–982 MiB | 626–653 MiB |
 
-  GBWhatsRust is the only one under the strict gate limits (95.207 / 87.699 MiB), with under 0.3 MiB of private-bytes margin. Its defining foreground 1280×800 run remains unverified because a Windows Security secure-desktop prompt blocked it on the test machine. WhatsApp Desktop is multi-process Electron, so its row sums the whole tree; ZapFast Plus was built from the pinned v0.24.0 source to measure it.
+  The **9.4–9.5 MiB** figure is the post-trim working set (Windows releases idle pages); the meaningful committed-memory figure is **87.4–87.6 MiB private bytes**. GBWhatsRust is the only one under the strict gate limits (95.207 / 87.699 MiB), with under 0.3 MiB of private-bytes margin. Its defining foreground 1280×800 run remains unverified because a Windows Security secure-desktop prompt blocked it on the test machine. WhatsApp Desktop is multi-process Electron, so its row sums the whole tree; ZapFast Plus was built from the pinned v0.24.0 source to measure it.
 - Live paired-account acceptance (calls, status audiences, channel/community operations) is **in progress** — offline fixtures and demo builds prove the UI and plumbing, not server behavior. Working through `docs/acceptance-2026-12-12.md` section by section.
-- Known limits include channel admin management, desktop channel voting and results, community participant removal, screen sharing, scheduled calls and events, Meta AI and usernames. The SDK lacks support for several of these today.
+- Known limits: promoting/adding channel admins is not exposed by the current WhatsApp newsletter API (demote/owner-change are wired but need live verification), desktop channel voting/results, screen sharing, scheduled calls/events, Meta AI, and usernames. Status-reply quoting and community/channel management flows are implemented in code but still need paired-account verification. Several items depend on SDK/protocol support.
 
 ## About this fork
 

@@ -30,3 +30,8 @@
 .DS_Store
 Thumbs.db
 .env
+
+# Local planning notes
+task_plan.md
+findings.md
+

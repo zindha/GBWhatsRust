@@ -600,8 +600,12 @@ pub struct App {
     pub create_community_pending: bool,
     /// Name typed in the Add subgroup dialog.
     pub create_subgroup_name: String,
+    /// Whether the subgroup being created should be hidden from non-members.
+    pub create_subgroup_hidden: bool,
     /// Whether a subgroup creation is in flight from the dialog.
     pub create_subgroup_pending: bool,
+    /// Whether a subgroup link should be hidden from non-members.
+    pub link_subgroup_hidden: bool,
     /// Whether a subgroup link is in flight from the link dialog.
     pub link_subgroup_pending: bool,
     /// Last answer from the slow code verifier, keyed by what was checked.
@@ -1723,7 +1727,9 @@ impl App {
             create_community_description: String::new(),
             create_community_pending: false,
             create_subgroup_name: String::new(),
+            create_subgroup_hidden: false,
             create_subgroup_pending: false,
+            link_subgroup_hidden: false,
             link_subgroup_pending: false,
             chat_lock_check: Default::default(),
             message_receipts: None,
@@ -5651,6 +5657,36 @@ impl App {
                 self.account_mut().communities_loading = false;
                 self.account_mut().communities = Some(result);
             }
+            Event::ChannelAdminInfo { chat, result } => {
+                self.gb.channel_admin_loading.remove(&chat);
+                match result {
+                    Ok(info) => {
+                        self.gb.channel_admin_info.insert(chat, info);
+                    }
+                    Err(error) => self.toast_error(error),
+                }
+            }
+            Event::ChannelAdminDemoted {
+                chat,
+                participant,
+                result,
+            } => match result {
+                Ok(()) => {
+                    if let Some(info) = self.gb.channel_admin_info.get_mut(&chat) {
+                        info.followers.retain(|f| f.jid != participant);
+                    }
+                    self.toast(crate::i18n::gettext(self.locale, "Admin removed."));
+                }
+                Err(error) => self.toast_error(error),
+            },
+            Event::ChannelOwnerChanged {
+                chat: _,
+                participant: _,
+                result,
+            } => match result {
+                Ok(()) => self.toast(crate::i18n::gettext(self.locale, "Channel owner changed.")),
+                Err(error) => self.toast_error(error),
+            },
             Event::ChannelJoined { result } => {
                 self.join_channel_pending = false;
                 match result {
@@ -5745,6 +5781,7 @@ impl App {
                     Ok(_) => {
                         if live {
                             self.create_subgroup_name.clear();
+                            self.create_subgroup_hidden = false;
                             if matches!(self.dialog, Some(Dialog::CreateSubgroup(_))) {
                                 self.dialog = None;
                             }
@@ -5763,6 +5800,10 @@ impl App {
                 match result {
                     Ok(()) => {
                         if live {
+                            self.link_subgroup_hidden = false;
+                            if matches!(self.dialog, Some(Dialog::LinkSubgroup(_))) {
+                                self.dialog = None;
+                            }
                             self.actions.push(Action::FetchCommunities);
                         }
                     }
@@ -6216,11 +6257,15 @@ impl App {
     }
 
     /// Rechecks source-chat authorization for every retained private quote.
-    fn reply_source_visible(&self, target: &crate::model::ReplyTarget, destination: &str) -> bool {
-        target.chat.is_none()
-            || self
-                .chat(target.source_chat(destination))
-                .is_some_and(|chat| !chat.locked || self.locked_folder_open())
+    fn reply_source_visible(&self, target: &crate::model::ReplyTarget, _destination: &str) -> bool {
+        let Some(source) = target.chat.as_deref() else {
+            return true;
+        };
+        if source == "status@broadcast" {
+            return self.gb.statuses.iter().any(|entry| entry.id == target.id);
+        }
+        self.chat(source)
+            .is_some_and(|chat| !chat.locked || self.locked_folder_open())
     }
 
     /// Resolves a quote preview only while its source chat is visible to the user.
@@ -6228,12 +6273,106 @@ impl App {
         &self,
         target: &crate::model::ReplyTarget,
         destination: &str,
-    ) -> Option<&Message> {
-        let source = target.source_chat(destination);
+    ) -> Option<Message> {
         if !self.reply_source_visible(target, destination) {
             return None;
         }
-        self.conversations.get(source)?.message(target)
+        let source = target.source_chat(destination);
+        if source == "status@broadcast" {
+            let entry = self
+                .gb
+                .statuses
+                .iter()
+                .find(|entry| entry.id == target.id)?;
+            return Some(match entry.kind {
+                crate::gb::StatusKind::Text => Message {
+                    id: entry.id.clone(),
+                    chat: entry.sender.clone(),
+                    sender: entry.sender.clone(),
+                    sender_name: entry.sender_name.clone(),
+                    from_me: false,
+                    timestamp: entry.timestamp,
+                    content: crate::model::Content::text(entry.text.clone().unwrap_or_default()),
+                    status: crate::model::Delivery::Read,
+                    delivered_at: None,
+                    read_at: None,
+                    quoted: None,
+                    reactions: Vec::new(),
+                    history_order: None,
+                    edited: false,
+                    mentions: Vec::new(),
+                    forwarded: false,
+                    thumbnail: None,
+                },
+                crate::gb::StatusKind::Image => Message {
+                    id: entry.id.clone(),
+                    chat: entry.sender.clone(),
+                    sender: entry.sender.clone(),
+                    sender_name: entry.sender_name.clone(),
+                    from_me: false,
+                    timestamp: entry.timestamp,
+                    content: crate::model::Content::Image {
+                        media: crate::model::Media {
+                            mime: entry.mime.clone().unwrap_or_else(|| "image/jpeg".into()),
+                            size: 0,
+                            width: None,
+                            height: None,
+                            album: None,
+                            path: entry.media_path.clone(),
+                            view_once: false,
+                            state: crate::model::MediaState::default(),
+                        },
+                        caption: entry.text.clone(),
+                        motion: None,
+                    },
+                    status: crate::model::Delivery::Read,
+                    delivered_at: None,
+                    read_at: None,
+                    quoted: None,
+                    reactions: Vec::new(),
+                    history_order: None,
+                    edited: false,
+                    mentions: Vec::new(),
+                    forwarded: false,
+                    thumbnail: None,
+                },
+                crate::gb::StatusKind::Video => Message {
+                    id: entry.id.clone(),
+                    chat: entry.sender.clone(),
+                    sender: entry.sender.clone(),
+                    sender_name: entry.sender_name.clone(),
+                    from_me: false,
+                    timestamp: entry.timestamp,
+                    content: crate::model::Content::Video {
+                        media: crate::model::Media {
+                            mime: entry.mime.clone().unwrap_or_else(|| "video/mp4".into()),
+                            size: 0,
+                            width: None,
+                            height: None,
+                            album: None,
+                            path: entry.media_path.clone(),
+                            view_once: false,
+                            state: crate::model::MediaState::default(),
+                        },
+                        caption: entry.text.clone(),
+                        seconds: None,
+                        gif: false,
+                        note: false,
+                    },
+                    status: crate::model::Delivery::Read,
+                    delivered_at: None,
+                    read_at: None,
+                    quoted: None,
+                    reactions: Vec::new(),
+                    history_order: None,
+                    edited: false,
+                    mentions: Vec::new(),
+                    forwarded: false,
+                    thumbnail: None,
+                },
+            });
+        }
+        self.conversations.get(source)?.message(target).cloned()
     }
 
     fn close_locked_folder(&mut self) {
@@ -10521,6 +10660,18 @@ impl App {
             Action::GbRefreshGroupInfo(chat) => {
                 self.backend.send(Command::RefreshGroupInfo(chat));
             }
+            Action::GbFetchChannelAdminInfo(chat) => {
+                self.gb.channel_admin_loading.insert(chat.clone());
+                self.backend.send(Command::FetchChannelAdminInfo(chat));
+            }
+            Action::GbDemoteChannelAdmin { chat, participant } => {
+                self.backend
+                    .send(Command::DemoteChannelAdmin { chat, participant });
+            }
+            Action::GbChangeChannelOwner { chat, participant } => {
+                self.backend
+                    .send(Command::ChangeChannelOwner { chat, participant });
+            }
             Action::GbExportGroupMembersCsv { chat, filter } => {
                 if let Some(known) = self.chat(&chat).cloned() {
                     let csv = self.build_group_members_csv(&known, &filter);
@@ -11402,6 +11553,13 @@ impl App {
                     self.new_chat_search.clear();
                     self.new_group = None;
                 }
+                if let Dialog::CreateSubgroup(_) = &dialog {
+                    self.create_subgroup_name.clear();
+                    self.create_subgroup_hidden = false;
+                }
+                if let Dialog::LinkSubgroup(_) = &dialog {
+                    self.link_subgroup_hidden = false;
+                }
                 if let Dialog::AddGroupMembers(chat) = &dialog {
                     let Some(existing) = self
                         .chat(chat)
@@ -11635,21 +11793,27 @@ impl App {
                     let name = self.create_subgroup_name.trim().to_owned();
                     if name.is_empty() {
                         self.toast_error(
-                            crate::i18n::gettext(self.locale, "Give the subgroup a name first.")
+                            crate::i18n::gettext(self.locale, "Give the subgroup name first.")
                                 .into_owned(),
                         );
                     } else {
                         self.create_subgroup_pending = true;
-                        self.backend
-                            .send(Command::CreateSubgroup { community, name });
+                        self.backend.send(Command::CreateSubgroup {
+                            community,
+                            name,
+                            hidden: self.create_subgroup_hidden,
+                        });
                     }
                 }
             }
             Action::LinkSubgroup { community, group } => {
                 if !self.link_subgroup_pending {
                     self.link_subgroup_pending = true;
-                    self.backend
-                        .send(Command::LinkSubgroup { community, group });
+                    self.backend.send(Command::LinkSubgroup {
+                        community,
+                        group,
+                        hidden: self.link_subgroup_hidden,
+                    });
                 }
             }
             Action::UnlinkSubgroup {
@@ -22872,17 +23036,19 @@ mod tests {
         app.apply(Action::CreateCommunity, &ctx);
         assert!(commands.try_recv().is_err(), "creating twice sends nothing");
         app.create_subgroup_name = " Announcements ".into();
+        app.create_subgroup_hidden = true;
         let subgroup = || Action::CreateSubgroup {
             community: "120363012345678901@g.us".into(),
         };
         app.apply(subgroup(), &ctx);
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::CreateSubgroup { community, name })
-                if community == "120363012345678901@g.us" && name == "Announcements"
+            Ok(Command::CreateSubgroup { community, name, hidden })
+                if community == "120363012345678901@g.us" && name == "Announcements" && hidden
         ));
         app.apply(subgroup(), &ctx);
         assert!(commands.try_recv().is_err());
+        app.link_subgroup_hidden = true;
         let link = || Action::LinkSubgroup {
             community: "120363012345678901@g.us".into(),
             group: "120363098765432109@g.us".into(),
@@ -22890,7 +23056,7 @@ mod tests {
         app.apply(link(), &ctx);
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::LinkSubgroup { .. })
+            Ok(Command::LinkSubgroup { hidden, .. }) if hidden
         ));
         app.apply(link(), &ctx);
         assert!(commands.try_recv().is_err());

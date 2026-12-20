@@ -781,6 +781,11 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
         ui.add_space(8.0);
         members(app, ui, shown, window, photo);
     }
+
+    if shown.channel && app.chat(id).is_some_and(crate::model::Chat::can_send) {
+        ui.add_space(8.0);
+        channel_admins(app, ui, id);
+    }
     if shown.can_leave {
         ui.add_space(8.0);
         let leave_label = if shown.channel {
@@ -1820,6 +1825,131 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                         });
                 }
             });
+    }
+}
+
+fn channel_admins(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let loading = app.gb.channel_admin_loading.contains(id);
+    let info = app.gb.channel_admin_info.get(id).cloned();
+    ui.horizontal(|ui| {
+        theme::text(
+            ui,
+            crate::i18n::gettext(locale, "Channel admins"),
+            theme::semibold(13.5),
+            palette.text,
+        );
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let refresh = theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Refresh),
+                &crate::i18n::gettext(locale, "Refresh"),
+                false,
+            );
+            if refresh.clicked() && !loading {
+                app.actions
+                    .push(Action::GbFetchChannelAdminInfo(id.to_owned()));
+            }
+        });
+    });
+    if loading {
+        theme::text(
+            ui,
+            crate::i18n::gettext(locale, "Loading..."),
+            theme::regular(12.5),
+            palette.secondary,
+        );
+    }
+    if let Some(info) = info {
+        if let Some(count) = info.admin_count {
+            theme::text(
+                ui,
+                &crate::i18n::gettext(locale, "Admins: {count}")
+                    .replace("{count}", &count.to_string()),
+                theme::regular(12.5),
+                palette.secondary,
+            );
+        }
+        if info.followers.is_empty() {
+            theme::text(
+                ui,
+                crate::i18n::gettext(
+                    locale,
+                    "No follower/admin details available. WhatsApp only exposes follower/admin details to admins.",
+                ),
+                theme::regular(12.5),
+                palette.dim,
+            );
+        } else {
+            for follower in info.followers {
+                let name = follower
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| follower.jid.clone());
+                ui.horizontal(|ui| {
+                    theme::text(ui, &name, theme::regular(13.0), palette.text);
+                    let role = follower.role.trim();
+                    if !role.is_empty() {
+                        theme::text(
+                            ui,
+                            &format!("({role})"),
+                            theme::regular(12.0),
+                            palette.secondary,
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if role == "admin" {
+                            if theme::soft_button(
+                                ui,
+                                &palette,
+                                None,
+                                &crate::i18n::gettext(locale, "Demote"),
+                                false,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::GbDemoteChannelAdmin {
+                                    chat: id.to_owned(),
+                                    participant: follower.jid.clone(),
+                                });
+                            }
+                            if theme::soft_button(
+                                ui,
+                                &palette,
+                                None,
+                                &crate::i18n::gettext(locale, "Make owner"),
+                                false,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::GbChangeChannelOwner {
+                                    chat: id.to_owned(),
+                                    participant: follower.jid.clone(),
+                                });
+                            }
+                        }
+                    });
+                });
+            }
+            theme::text(
+                ui,
+                crate::i18n::gettext(
+                    locale,
+                    "WhatsApp does not provide an API to promote a new admin from this client.",
+                ),
+                theme::regular(12.0),
+                palette.dim,
+            );
+        }
+    } else if !loading {
+        theme::text(
+            ui,
+            crate::i18n::gettext(locale, "Load follower/admin details from WhatsApp."),
+            theme::regular(12.5),
+            palette.dim,
+        );
     }
 }
 

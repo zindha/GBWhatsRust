@@ -1790,6 +1790,11 @@ fn create_subgroup(app: &mut App, ui: &mut egui::Ui, community: &str) {
             community: community.to_owned(),
         });
     }
+    ui.add_space(8.0);
+    ui.checkbox(
+        &mut app.create_subgroup_hidden,
+        crate::i18n::gettext(app.locale, "Hide from non-members"),
+    );
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1867,6 +1872,11 @@ fn link_subgroup(app: &mut App, ui: &mut egui::Ui, community: &str) {
         })
         .map(|chat| (chat.id.clone(), app.chat_title(chat)))
         .collect();
+    ui.checkbox(
+        &mut app.link_subgroup_hidden,
+        crate::i18n::gettext(app.locale, "Hide from non-members"),
+    );
+    ui.add_space(6.0);
     if candidates.is_empty() {
         theme::text(
             ui,
@@ -1876,7 +1886,7 @@ fn link_subgroup(app: &mut App, ui: &mut egui::Ui, community: &str) {
         );
     } else {
         egui::ScrollArea::vertical()
-            .max_height(240.0)
+            .max_height(220.0)
             .show(ui, |ui| {
                 for (id, name) in &candidates {
                     ui.horizontal(|ui| {

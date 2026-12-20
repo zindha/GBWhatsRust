@@ -1242,6 +1242,7 @@ pub enum Command {
     CreateSubgroup {
         community: ChatId,
         name: String,
+        hidden: bool,
     },
     /// Internal result of creating a subgroup.
     SubgroupCreated {
@@ -1252,6 +1253,7 @@ pub enum Command {
     LinkSubgroup {
         community: ChatId,
         group: ChatId,
+        hidden: bool,
     },
     /// Internal result of linking a group under a community.
     SubgroupLinked {
@@ -1473,6 +1475,35 @@ pub enum Command {
     },
     /// Forces a fresh metadata fetch for a group chat.
     RefreshGroupInfo(ChatId),
+    /// Fetches admin-side channel information (admins only).
+    FetchChannelAdminInfo(ChatId),
+    /// Demotes a channel admin back to subscriber.
+    DemoteChannelAdmin {
+        chat: ChatId,
+        participant: ChatId,
+    },
+    /// Transfers channel ownership to another participant.
+    ChangeChannelOwner {
+        chat: ChatId,
+        participant: ChatId,
+    },
+    /// Internal: channel admin info loaded.
+    ChannelAdminInfoLoaded {
+        chat: ChatId,
+        result: Result<crate::model::ChannelAdminInfo, String>,
+    },
+    /// Internal: channel admin demoted.
+    ChannelAdminDemoted {
+        chat: ChatId,
+        participant: ChatId,
+        result: Result<(), String>,
+    },
+    /// Internal: channel ownership changed.
+    ChannelOwnerChanged {
+        chat: ChatId,
+        participant: ChatId,
+        result: Result<(), String>,
+    },
     /// Fetches the communities the account participates in, with subgroups.
     FetchCommunities,
 }
@@ -2031,6 +2062,23 @@ pub enum Event {
     /// or why fetching them failed.
     Communities {
         result: Result<Vec<crate::model::CommunityEntry>, String>,
+    },
+    /// Admin-side channel information (admins only).
+    ChannelAdminInfo {
+        chat: ChatId,
+        result: Result<crate::model::ChannelAdminInfo, String>,
+    },
+    /// Result of demoting a channel admin.
+    ChannelAdminDemoted {
+        chat: ChatId,
+        participant: ChatId,
+        result: Result<(), String>,
+    },
+    /// Result of transferring channel ownership.
+    ChannelOwnerChanged {
+        chat: ChatId,
+        participant: ChatId,
+        result: Result<(), String>,
     },
     /// Result of bulk promoting, demoting, or removing group members.
     GroupMembersChanged {

@@ -1030,6 +1030,34 @@ fn community_actions(
             app.actions
                 .push(Action::ShowDialog(Dialog::LinkSubgroup(entry.id.clone())));
         }
+        let open = theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::Users),
+            &crate::i18n::gettext(app.locale, "Manage community"),
+            false,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new(("community-open", entry.id.as_str())),
+                open.rect,
+            );
+        });
+        if open.clicked() {
+            let id = entry.id.clone();
+            let name = if entry.subject.trim().is_empty() {
+                "Community".to_owned()
+            } else {
+                entry.subject.clone()
+            };
+            app.actions.push(Action::StartChat {
+                id: id.clone(),
+                name,
+                dismiss_dialog: false,
+            });
+            app.actions.push(Action::OpenInfo(id.clone()));
+            app.actions.push(Action::GbRefreshGroupInfo(id));
+        }
         let deactivate = theme::soft_button(
             ui,
             palette,

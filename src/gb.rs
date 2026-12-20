@@ -1385,6 +1385,8 @@ pub struct GbRuntimeState {
     pub group_member_selected: HashSet<ChatId>,
     pub group_join_requests: HashMap<ChatId, Vec<GroupJoinRequest>>,
     pub group_requests_loading: HashSet<ChatId>,
+    pub channel_admin_info: HashMap<ChatId, crate::model::ChannelAdminInfo>,
+    pub channel_admin_loading: HashSet<ChatId>,
     pub show_invite_qr: bool,
     /// Search filter in `Dialog::GbCallBlocker` (module 11).
     pub call_blocker_search: String,
@@ -1477,6 +1479,8 @@ impl Default for GbRuntimeState {
             group_member_selected: HashSet::new(),
             group_join_requests: HashMap::new(),
             group_requests_loading: HashSet::new(),
+            channel_admin_info: HashMap::new(),
+            channel_admin_loading: HashSet::new(),
             show_invite_qr: false,
             call_blocker_search: String::new(),
             statuses: Vec::new(),

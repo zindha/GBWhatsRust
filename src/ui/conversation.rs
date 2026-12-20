@@ -1694,7 +1694,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             if app.editing.is_some() {
                 edit_strip(app, ui);
             } else if let Some(reply_id) = app.reply_to.clone() {
-                let quoted = app.reply_preview(&reply_id, &chat.id).cloned();
+                let quoted = app.reply_preview(&reply_id, &chat.id);
                 match quoted {
                     Some(quoted) => reply_strip(app, ui, &quoted),
                     None if reply_id.chat.is_some() => {

@@ -234,7 +234,20 @@ impl Worker {
             let result = match change {
                 MemberChange::Promote => groups.promote_participants(jid, &targets).await,
                 MemberChange::Demote => groups.demote_participants(jid, &targets).await,
-                MemberChange::Remove => groups.remove_participants(jid, &targets).await,
+                MemberChange::Remove => {
+                    let community_parent = groups
+                        .fetch_metadata(&jid)
+                        .await
+                        .ok()
+                        .is_some_and(|meta| meta.is_parent_group);
+                    if community_parent {
+                        groups
+                            .remove_participants_including_linked_groups(jid, &targets)
+                            .await
+                    } else {
+                        groups.remove_participants(jid, &targets).await
+                    }
+                }
             }
             .map(|answers| member_answers(&answers, &lids))
             .map_err(|error| failure_of(&error));
@@ -475,7 +488,20 @@ impl Worker {
             let result = match change {
                 MemberChange::Promote => groups.promote_participants(jid, &targets).await,
                 MemberChange::Demote => groups.demote_participants(jid, &targets).await,
-                MemberChange::Remove => groups.remove_participants(jid, &targets).await,
+                MemberChange::Remove => {
+                    let community_parent = groups
+                        .fetch_metadata(&jid)
+                        .await
+                        .ok()
+                        .is_some_and(|meta| meta.is_parent_group);
+                    if community_parent {
+                        groups
+                            .remove_participants_including_linked_groups(jid, &targets)
+                            .await
+                    } else {
+                        groups.remove_participants(jid, &targets).await
+                    }
+                }
             }
             .map(|answers| member_answers(&answers, &lids))
             .map_err(|error| failure_of(&error));

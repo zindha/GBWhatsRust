@@ -489,7 +489,10 @@ fn send_reply(app: &mut App, entry: &crate::gb::StatusEntry) {
     app.actions.push(Action::SendText {
         chat: entry.sender.clone(),
         text,
-        quoting: None,
+        quoting: Some(crate::model::ReplyTarget {
+            id: entry.id.clone(),
+            chat: Some("status@broadcast".into()),
+        }),
     });
     app.status_viewer = None;
     app.actions.push(Action::OpenChat(entry.sender.clone()));

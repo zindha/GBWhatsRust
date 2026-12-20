@@ -385,6 +385,21 @@ pub struct ChannelJoinAnswer {
     pub description: String,
 }
 
+/// One follower/admin entry returned for a channel admin view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelFollower {
+    pub jid: String,
+    pub display_name: Option<String>,
+    pub role: String,
+}
+
+/// Admin-side channel information shown in the info panel.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ChannelAdminInfo {
+    pub admin_count: Option<u32>,
+    pub followers: Vec<ChannelFollower>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LastMessage {
     pub from_me: bool,
@@ -3999,6 +4014,18 @@ pub enum Action {
     GbMentionAdmins(ChatId),
     /// Requests fresh group metadata from WhatsApp (module 69).
     GbRefreshGroupInfo(ChatId),
+    /// Fetches admin-side channel information (admins only).
+    GbFetchChannelAdminInfo(ChatId),
+    /// Demotes a channel admin to subscriber.
+    GbDemoteChannelAdmin {
+        chat: ChatId,
+        participant: String,
+    },
+    /// Transfers channel ownership.
+    GbChangeChannelOwner {
+        chat: ChatId,
+        participant: String,
+    },
     /// Cancels every in-flight upload belonging to `chat` (module 38).
     CancelChatUploads(ChatId),
     /// Switches staged attachments between media mode and lossless document mode (module 36).

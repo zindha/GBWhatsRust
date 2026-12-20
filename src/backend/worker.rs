@@ -1381,6 +1381,7 @@ pub async fn run(
         sticker_pace: Default::default(),
         gb: initial_gb.clone(),
         deferred_receipts: HashMap::new(),
+        status_quotes: HashMap::new(),
         call_intercept_rules: Arc::new(std::sync::RwLock::new(CallInterceptRules {
             suppress_all: initial_gb.ghost_mode || initial_gb.hide_second_tick,
             silenced_jids: HashSet::new(),
@@ -2285,6 +2286,8 @@ struct Worker {
     gb: crate::gb::GbWorkerConfig,
     /// Unread incoming message ids held back when `read_receipts_on_reply` is active.
     deferred_receipts: HashMap<ChatId, Vec<(String, String)>>,
+    /// Raw status messages kept so a reply can quote a status by id.
+    status_quotes: HashMap<String, (String, wa::Message)>,
     /// Shared rules read by `GhostCallInterceptor` to block `<call>` offer receipts.
     call_intercept_rules: Arc<std::sync::RwLock<CallInterceptRules>>,
     /// Handle keeping `GhostCallInterceptor` registered for the active client.
@@ -6503,6 +6506,7 @@ impl Worker {
             && protocol.r#type == Some(wa::message::protocol_message::Type::REVOKE)
             && let Some(target) = protocol.key.as_option().and_then(|key| key.id.clone())
         {
+            self.status_quotes.remove(&target);
             self.emit(Event::StatusRevoked { id: target });
             return;
         }
@@ -6516,6 +6520,8 @@ impl Worker {
             .or_else(|| (!info.push_name.is_empty()).then(|| info.push_name.to_string()));
         let timestamp = info.timestamp.timestamp();
         let id = info.id.to_string();
+        self.status_quotes
+            .insert(id.clone(), (sender.clone(), (**message).clone()));
 
         if let Some(image) = base.image_message.as_option() {
             let mime = image.mimetype.clone().or_else(|| Some("image/jpeg".into()));
@@ -10236,7 +10242,11 @@ impl Worker {
                 });
                 self.emit(Event::CommunityCreated { result });
             }
-            Command::CreateSubgroup { community, name } => {
+            Command::CreateSubgroup {
+                community,
+                name,
+                hidden,
+            } => {
                 let link = (self.client.clone(), Self::jid_of(&community));
                 let (Some(client), Some(parent_jid)) = link else {
                     self.emit(Event::SubgroupCreated {
@@ -10247,12 +10257,22 @@ impl Worker {
                 };
                 let commands = self.commands.clone();
                 tokio::spawn(async move {
-                    let result = client
-                        .community()
-                        .create_subgroup(name, &[], parent_jid)
-                        .await
-                        .map(|created| created.metadata.id.to_string())
-                        .map_err(|error| error.to_string());
+                    let result = async {
+                        let options =
+                            whatsapp_rust::CreateSubgroupOptions::new(&name, &[], parent_jid)
+                                .with_visibility(if hidden {
+                                    whatsapp_rust::SubgroupVisibility::Hidden
+                                } else {
+                                    whatsapp_rust::SubgroupVisibility::Visible
+                                });
+                        let created = client
+                            .community()
+                            .create_subgroup_with_options(options)
+                            .await?;
+                        Ok::<_, whatsapp_rust::CommunityError>(created.metadata.id.to_string())
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
                     let _ = commands.send(Command::SubgroupCreated { community, result });
                 });
             }
@@ -10264,7 +10284,11 @@ impl Worker {
                 });
                 self.emit(Event::SubgroupCreated { community, result });
             }
-            Command::LinkSubgroup { community, group } => {
+            Command::LinkSubgroup {
+                community,
+                group,
+                hidden,
+            } => {
                 let link = (
                     self.client.clone(),
                     Self::jid_of(&community),
@@ -10280,9 +10304,17 @@ impl Worker {
                 };
                 let commands = self.commands.clone();
                 tokio::spawn(async move {
+                    let option = whatsapp_rust::LinkSubgroupOptions::new(
+                        group_jid.clone(),
+                        if hidden {
+                            whatsapp_rust::SubgroupVisibility::Hidden
+                        } else {
+                            whatsapp_rust::SubgroupVisibility::Visible
+                        },
+                    );
                     let result = match client
                         .community()
-                        .link_subgroups(community_jid, std::slice::from_ref(&group_jid))
+                        .link_subgroups_with_options(community_jid, &[option])
                         .await
                     {
                         Ok(linked) if linked.linked_jids.contains(&group_jid) => Ok(()),
@@ -10487,6 +10519,39 @@ impl Worker {
                     subgroup,
                     result,
                 });
+            }
+            Command::ChannelAdminInfoLoaded { chat, result } => {
+                self.emit(Event::ChannelAdminInfo { chat, result });
+            }
+            Command::ChannelAdminDemoted {
+                chat,
+                participant,
+                result,
+            } => {
+                let refresh = result.is_ok();
+                self.emit(Event::ChannelAdminDemoted {
+                    chat: chat.clone(),
+                    participant,
+                    result,
+                });
+                if refresh {
+                    let _ = self.commands.send(Command::FetchChannelAdminInfo(chat));
+                }
+            }
+            Command::ChannelOwnerChanged {
+                chat,
+                participant,
+                result,
+            } => {
+                let refresh = result.is_ok();
+                self.emit(Event::ChannelOwnerChanged {
+                    chat: chat.clone(),
+                    participant,
+                    result,
+                });
+                if refresh {
+                    self.request_group_info(&chat, true);
+                }
             }
             Command::InspectUpdate => {
                 let events = self.events.clone();
@@ -10913,6 +10978,138 @@ impl Worker {
                 approve,
             } => self.handle_group_join_request(chat, participant, approve),
             Command::RefreshGroupInfo(chat) => self.request_group_info(&chat, true),
+            Command::FetchChannelAdminInfo(chat) => {
+                let (client, jid) = match self.group_link(&chat) {
+                    Ok(link) => link,
+                    Err(failure) => {
+                        self.emit(Event::ChannelAdminInfo {
+                            chat,
+                            result: Err(match failure {
+                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                                _ => format!(
+                                    "Could not load channel admin info ({})",
+                                    failure.kind()
+                                ),
+                            }),
+                        });
+                        return;
+                    }
+                };
+                let lid_to_pn = self.lid_to_pn.clone();
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = async {
+                        let admin = client.newsletter().get_admin_info(&jid).await?;
+                        let followers = client
+                            .newsletter()
+                            .get_followers(&jid, None)
+                            .await
+                            .unwrap_or_default();
+                        Ok::<_, whatsapp_rust::NewsletterError>(crate::model::ChannelAdminInfo {
+                            admin_count: admin.admin_count,
+                            followers: followers
+                                .into_iter()
+                                .map(|f| {
+                                    let raw = f
+                                        .phone_jid
+                                        .as_ref()
+                                        .map(ToString::to_string)
+                                        .unwrap_or_else(|| f.jid.to_string());
+                                    let jid = new_group::canonical_jid(&raw, &lid_to_pn);
+                                    crate::model::ChannelFollower {
+                                        jid,
+                                        display_name: f.display_name,
+                                        role: f
+                                            .role
+                                            .as_ref()
+                                            .map(|r| format!("{r:?}").to_lowercase())
+                                            .unwrap_or_default(),
+                                    }
+                                })
+                                .collect(),
+                        })
+                    }
+                    .await
+                    .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelAdminInfoLoaded { chat, result });
+                });
+            }
+            Command::DemoteChannelAdmin { chat, participant } => {
+                let participant = self.canonical_id(&participant);
+                let (client, jid) = match self.group_link(&chat) {
+                    Ok(link) => link,
+                    Err(failure) => {
+                        self.emit(Event::ChannelAdminDemoted {
+                            chat,
+                            participant,
+                            result: Err(match failure {
+                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                                _ => format!("Could not demote admin ({})", failure.kind()),
+                            }),
+                        });
+                        return;
+                    }
+                };
+                let Some(user) = Self::jid_of(&participant) else {
+                    self.emit(Event::ChannelAdminDemoted {
+                        chat,
+                        participant,
+                        result: Err("Invalid participant".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = client
+                        .newsletter()
+                        .demote_admin(&jid, &user)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelAdminDemoted {
+                        chat,
+                        participant,
+                        result,
+                    });
+                });
+            }
+            Command::ChangeChannelOwner { chat, participant } => {
+                let participant = self.canonical_id(&participant);
+                let (client, jid) = match self.group_link(&chat) {
+                    Ok(link) => link,
+                    Err(failure) => {
+                        self.emit(Event::ChannelOwnerChanged {
+                            chat,
+                            participant,
+                            result: Err(match failure {
+                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
+                                _ => format!("Could not change owner ({})", failure.kind()),
+                            }),
+                        });
+                        return;
+                    }
+                };
+                let Some(user) = Self::jid_of(&participant) else {
+                    self.emit(Event::ChannelOwnerChanged {
+                        chat,
+                        participant,
+                        result: Err("Invalid participant".to_owned()),
+                    });
+                    return;
+                };
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    let result = client
+                        .newsletter()
+                        .change_owner(&jid, &user)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = commands.send(Command::ChannelOwnerChanged {
+                        chat,
+                        participant,
+                        result,
+                    });
+                });
+            }
             Command::FetchCommunities => self.fetch_communities(),
             Command::GifResults {
                 query,
@@ -11970,6 +12167,15 @@ impl Worker {
         if id.is_empty() {
             return Err(unavailable);
         }
+        if source == "status@broadcast" {
+            return match self.quote_status_target(chat, id) {
+                Ok(value) => Ok(value),
+                // Old/persisted statuses may not have the raw protobuf cached.
+                // Send the reply unquoted instead of refusing the message.
+                Err(Refusal::QuoteUnavailable) => Ok(None),
+                Err(other) => Err(other),
+            };
+        }
         let row = self
             .archive
             .message(source, id)
@@ -12027,6 +12233,59 @@ impl Worker {
             summary: row.content.summary(),
         };
         Ok(Some((context, shown)))
+    }
+
+    /// Resolves a status update as a reply target. Statuses are not archived as
+    /// normal chat messages, so the worker keeps the latest raw status message by id.
+    fn quote_status_target(
+        &self,
+        chat: &str,
+        id: &str,
+    ) -> Result<Option<(wa::ContextInfo, Quoted)>, Refusal> {
+        let unavailable = Refusal::QuoteUnavailable;
+        let (sender, original) = self.status_quotes.get(id).cloned().ok_or(unavailable)?;
+        let jid = Self::jid_of(chat).ok_or(unavailable)?;
+        let source_jid: Jid = "status@broadcast".parse().map_err(|_| unavailable)?;
+        let sender_jid = Self::jid_of(&sender).ok_or(unavailable)?;
+        let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
+            id.to_owned(),
+            &sender_jid,
+            &source_jid,
+            &jid,
+            &original,
+        );
+        silence_everyone(&mut context);
+        let base = original.get_base_message();
+        let (summary, labelled) = if let Some(text) = base.text_content() {
+            let text = text.trim().to_owned();
+            (text, Some(false))
+        } else if let Some(image) = base.image_message.as_option() {
+            let caption = non_empty(&image.caption);
+            (
+                caption.clone().unwrap_or_else(|| "Photo".to_owned()),
+                Some(caption.is_none()),
+            )
+        } else if let Some(video) = base.video_message.as_option() {
+            let caption = non_empty(&video.caption);
+            (
+                caption.clone().unwrap_or_else(|| "Video".to_owned()),
+                Some(caption.is_none()),
+            )
+        } else {
+            ("Status".to_owned(), Some(true))
+        };
+        Ok(Some((
+            context,
+            Quoted {
+                labelled,
+                chat: Some("status@broadcast".to_owned()),
+                mentions: Vec::new(),
+                id: id.to_owned(),
+                sender_name: self.name_for(&sender),
+                sender,
+                summary,
+            },
+        )))
     }
 
     /// The client, only while its connection is up. The handle outlives a
@@ -25652,6 +25911,7 @@ mod receipt_tests {
             sticker_pace: Default::default(),
             gb: crate::gb::GbWorkerConfig::default(),
             deferred_receipts: HashMap::new(),
+            status_quotes: HashMap::new(),
             call_intercept_rules: Arc::new(std::sync::RwLock::new(CallInterceptRules::default())),
             call_interceptor: None,
             ghost_privacy_generation: 0,

@@ -28,7 +28,7 @@ impl Worker {
     }
 
     /// The client and the group's JID, or why the request cannot go out.
-    fn group_link(&self, chat: &str) -> Result<(Arc<Client>, Jid), Failure> {
+    pub(super) fn group_link(&self, chat: &str) -> Result<(Arc<Client>, Jid), Failure> {
         let jid = Self::jid_of(chat).ok_or(Failure::Failed)?;
         let client = self.client.clone().ok_or(Failure::Offline)?;
         Ok((client, jid))

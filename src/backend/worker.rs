@@ -5428,7 +5428,7 @@ impl Worker {
                 // A QR-only link is shut down for good at that point, and a
                 // shut-down client refuses to connect again, so reconnecting
                 // it left the linking screen on "Waiting for a code from
-                // WhatsApp…" forever. Only a new client over the same device
+                // WhatsAppâ€¦" forever. Only a new client over the same device
                 // store asks for a fresh set of refs.
                 if exhausted.disconnected {
                     let _ = self.commands.send(Command::Relink);
@@ -10643,14 +10643,14 @@ impl Worker {
                     use crate::model::StickerSourceKind;
                     let dialog = match kind {
                         StickerSourceKind::Static => rfd::FileDialog::new()
-                            .set_title("Escolher imagem para figurinha estática")
+                            .set_title("Escolher imagem para figurinha estÃ¡tica")
                             .add_filter("Imagens", &["png", "jpg", "jpeg", "webp", "bmp"]),
                         StickerSourceKind::Animated => rfd::FileDialog::new()
                             .set_title("Escolher GIF ou WebP animado")
                             .add_filter("Imagens animadas", &["gif", "webp"]),
                         StickerSourceKind::Video => rfd::FileDialog::new()
-                            .set_title("Escolher vídeo para figurinha")
-                            .add_filter("Vídeos", &["mp4", "webm", "mov", "mkv", "avi", "m4v"]),
+                            .set_title("Escolher vÃ­deo para figurinha")
+                            .add_filter("VÃ­deos", &["mp4", "webm", "mov", "mkv", "avi", "m4v"]),
                     };
                     let result = match dialog.pick_file() {
                         Some(path) => super::sticker_maker::inspect_media(&path, kind, &cache_dir),
@@ -10755,7 +10755,7 @@ impl Worker {
                 if let Some(local_audio_only) = self.favorite_sticker(&path) {
                     self.emit(Event::StickerAddedToWhatsApp(path));
                     let msg = if local_audio_only {
-                        "Figurinha com áudio salva nos favoritos do GBWhatsRust (sem cópia muda no celular)."
+                        "Figurinha com Ã¡udio salva nos favoritos do GBWhatsRust (sem cÃ³pia muda no celular)."
                     } else {
                         "Figurinha adicionada aos seus favoritos do WhatsApp!"
                     };
@@ -11002,7 +11002,7 @@ impl Worker {
                         let admin = client.newsletter().get_admin_info(&jid).await?;
                         let followers = client
                             .newsletter()
-                            .get_followers(&jid, None)
+                            .get_followers(&jid, 200)
                             .await
                             .unwrap_or_default();
                         Ok::<_, whatsapp_rust::NewsletterError>(crate::model::ChannelAdminInfo {
@@ -11043,8 +11043,10 @@ impl Worker {
                             chat,
                             participant,
                             result: Err(match failure {
-                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
-                                _ => format!("Could not demote admin ({})", failure.kind()),
+                                crate::group_admin::Failure::Offline => {
+                                    "Not connected to WhatsApp".to_owned()
+                                }
+                                _ => format!("Could not demote admin ({failure:?})"),
                             }),
                         });
                         return;
@@ -11081,8 +11083,10 @@ impl Worker {
                             chat,
                             participant,
                             result: Err(match failure {
-                                Failure::Offline => "Not connected to WhatsApp".to_owned(),
-                                _ => format!("Could not change owner ({})", failure.kind()),
+                                crate::group_admin::Failure::Offline => {
+                                    "Not connected to WhatsApp".to_owned()
+                                }
+                                _ => format!("Could not change owner ({failure:?})"),
                             }),
                         });
                         return;
@@ -20364,8 +20368,8 @@ mod tests {
             Some(PathBuf::from("/downloads/Tax return 2026.pdf"))
         );
         assert_eq!(
-            named("Résumé – Ada.PDF"),
-            Some(PathBuf::from("/downloads/Résumé – Ada.pdf"))
+            named("RÃ©sumÃ© â€“ Ada.PDF"),
+            Some(PathBuf::from("/downloads/RÃ©sumÃ© â€“ Ada.pdf"))
         );
         assert_eq!(named("notes"), Some(PathBuf::from("/downloads/notes.pdf")));
         assert_eq!(
@@ -20453,8 +20457,8 @@ mod tests {
             "jpg\t",
             "jpg\n",
             "jp\0g",
-            "pñg",
-            "ｐｎｇ",
+            "pÃ±g",
+            "ï½ï½Žï½‡",
             "jpg_",
             "12345678901234567",
         ] {
@@ -20480,7 +20484,7 @@ mod tests {
             "file.jp\tg",
             "file.jp\ng",
             "file.jp\0g",
-            "file.pñg",
+            "file.pÃ±g",
             "file.jpg_",
             "file.12345678901234567",
             "file..",
@@ -20552,7 +20556,7 @@ mod tests {
             "tar.gz",
             "",
             "12345678901234567",
-            "pñg",
+            "pÃ±g",
             "jpg ",
             r"photo.x\..\..\outside",
             "../photo.jpg",
@@ -24390,7 +24394,7 @@ mod tests {
             reactions: vec![Reaction {
                 sender: "two@s.whatsapp.net".into(),
                 from_me: false,
-                emoji: "👍".into(),
+                emoji: "ðŸ‘".into(),
             }],
             history_order: None,
             edited: true,
@@ -24778,7 +24782,10 @@ mod receipt_tests {
         let group = "fixture@g.us";
         worker.archive.ensure_chat(group, "Fixture").unwrap();
         for (description, expected) in [
-            ("First line 🦀\nSecond line", "First line 🦀\nSecond line"),
+            (
+                "First line ðŸ¦€\nSecond line",
+                "First line ðŸ¦€\nSecond line",
+            ),
             (" \n\t", ""),
         ] {
             worker
@@ -24818,7 +24825,7 @@ mod receipt_tests {
         let group = "fixture@g.us";
         for description in [
             Some("First description"),
-            Some("Updated 🦀\nSecond line"),
+            Some("Updated ðŸ¦€\nSecond line"),
             None,
         ] {
             let update = wa_events::GroupUpdate::builder()
@@ -25194,7 +25201,7 @@ mod receipt_tests {
             .handle_command(rename(&"x".repeat(crate::model::GROUP_NAME_LIMIT + 1)))
             .await;
         worker
-            .handle_command(rename(&"é".repeat(crate::model::GROUP_NAME_LIMIT)))
+            .handle_command(rename(&"Ã©".repeat(crate::model::GROUP_NAME_LIMIT)))
             .await;
         let said = errors(&events);
         assert!(said[0].contains("at most 100 characters"), "{said:?}");
@@ -26423,11 +26430,14 @@ mod receipt_tests {
     #[test]
     fn reaction_emoji_prefers_text_then_grouping_key() {
         assert_eq!(
-            reaction_emoji(Some("🏆"), Some("👍")).as_deref(),
-            Some("🏆")
+            reaction_emoji(Some("ðŸ†"), Some("ðŸ‘")).as_deref(),
+            Some("ðŸ†")
         );
-        assert_eq!(reaction_emoji(Some(""), Some("🏆")).as_deref(), Some("🏆"));
-        assert_eq!(reaction_emoji(None, Some("🏆")).as_deref(), Some("🏆"));
+        assert_eq!(
+            reaction_emoji(Some(""), Some("ðŸ†")).as_deref(),
+            Some("ðŸ†")
+        );
+        assert_eq!(reaction_emoji(None, Some("ðŸ†")).as_deref(), Some("ðŸ†"));
         assert_eq!(reaction_emoji(Some("  "), None), None);
     }
 
@@ -26469,7 +26479,7 @@ mod receipt_tests {
                                 proto.participant = Some(PEER.into());
                                 proto
                             });
-                            proto.text = Some("🏆".into());
+                            proto.text = Some("ðŸ†".into());
                             proto
                         });
                         proto
@@ -26498,7 +26508,7 @@ mod receipt_tests {
             .unwrap()
             .expect("parent");
         assert_eq!(stored.reactions.len(), 1);
-        assert_eq!(stored.reactions[0].emoji, "🏆");
+        assert_eq!(stored.reactions[0].emoji, "ðŸ†");
         assert!(!stored.reactions[0].from_me);
         assert_eq!(stored.reactions[0].sender, reactor);
     }
@@ -27667,7 +27677,7 @@ mod receipt_tests {
                     proto.id = Some("photo".into());
                     proto
                 });
-                proto.text = Some("❤️".into());
+                proto.text = Some("â¤ï¸".into());
                 proto
             },
             102,
@@ -27741,7 +27751,7 @@ mod receipt_tests {
                         proto.participant = Some(PEER.into());
                         proto
                     });
-                    proto.grouping_key = Some("🏆".into());
+                    proto.grouping_key = Some("ðŸ†".into());
                     proto
                 }],
                 None,
@@ -27749,7 +27759,7 @@ mod receipt_tests {
             proto
         });
         assert_eq!(parsed.messages[0].reactions.len(), 1);
-        assert_eq!(parsed.messages[0].reactions[0].2, "🏆");
+        assert_eq!(parsed.messages[0].reactions[0].2, "ðŸ†");
         assert!(!parsed.messages[0].reactions[0].1);
     }
 
@@ -27772,7 +27782,7 @@ mod receipt_tests {
                     proto.id = Some("photo".into());
                     proto
                 });
-                proto.grouping_key = Some("🏆".into());
+                proto.grouping_key = Some("ðŸ†".into());
                 proto
             });
             proto
@@ -27793,7 +27803,7 @@ mod receipt_tests {
             .unwrap()
             .expect("parent");
         assert_eq!(stored.reactions.len(), 1);
-        assert_eq!(stored.reactions[0].emoji, "🏆");
+        assert_eq!(stored.reactions[0].emoji, "ðŸ†");
         assert!(!stored.reactions[0].from_me);
         assert_eq!(stored.reactions[0].sender, PEER);
     }
@@ -27828,11 +27838,11 @@ mod receipt_tests {
             worker.store_plain_reaction(PEER, PEER, false, &reaction, at * 1000);
         };
 
-        react(&mut worker, "theirs", "👍", 500);
+        react(&mut worker, "theirs", "ðŸ‘", 500);
         assert_eq!(activity(&worker), before, "only reactions to our messages");
         react(&mut worker, "ours", "", 600);
         assert_eq!(activity(&worker), before, "a removal raises nothing");
-        react(&mut worker, "ours", "❤️", 700);
+        react(&mut worker, "ours", "â¤ï¸", 700);
         assert_eq!(activity(&worker), 700);
         assert_eq!(
             worker
@@ -27842,7 +27852,7 @@ mod receipt_tests {
                 .unwrap()
                 .reactions[0]
                 .emoji,
-            "❤️"
+            "â¤ï¸"
         );
     }
 
@@ -27851,7 +27861,7 @@ mod receipt_tests {
         let secret = [0x42u8; 32];
         let reactor = "12025550999@s.whatsapp.net";
         let (payload, iv) = whatsapp_rust::wacore::reaction::encrypt_reaction_with_secret(
-            "🏆",
+            "ðŸ†",
             1_700_000_000_123,
             &secret,
             "photo",
@@ -27909,7 +27919,7 @@ mod receipt_tests {
             .unwrap()
             .expect("parent");
         assert_eq!(stored.reactions.len(), 1);
-        assert_eq!(stored.reactions[0].emoji, "🏆");
+        assert_eq!(stored.reactions[0].emoji, "ðŸ†");
         assert_eq!(stored.reactions[0].sender, reactor);
         assert!(!stored.reactions[0].from_me);
     }
@@ -28958,7 +28968,7 @@ mod receipt_tests {
 
     /// A spent QR-only link ends in a client the library shut down for good,
     /// so the worker must ask for a fresh one: reconnecting the old client
-    /// left the linking screen on "Waiting for a code from WhatsApp…" forever.
+    /// left the linking screen on "Waiting for a code from WhatsAppâ€¦" forever.
     #[tokio::test]
     async fn spent_pairing_refs_start_a_fresh_client() {
         let (mut worker, _events, mut commands, _wa) = worker();
@@ -30553,12 +30563,12 @@ mod receipt_tests {
     async fn an_early_read_does_not_undo_the_phones_later_unread_mark() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.on_receipt(&receipt(PEER, &["m"], ReceiptType::ReadSelf));
-        react_to(&mut worker, "m", ME, "👍", 150_000);
+        react_to(&mut worker, "m", ME, "ðŸ‘", 150_000);
         phone_marks(&mut worker, false).await;
         worker.store_message(incoming("m", 100), None, None);
         assert_eq!(unread(&worker), 0);
         assert!(marked(&worker), "the phone's mark stays, as on the phone");
-        assert_eq!(reactions(&worker, "m"), [(ME.into(), "👍".into())]);
+        assert_eq!(reactions(&worker, "m"), [(ME.into(), "ðŸ‘".into())]);
 
         // Filed first, with the read arriving after the mark.
         let (mut worker, _events, _inbox, _wa) = self::worker();
@@ -30576,19 +30586,19 @@ mod receipt_tests {
     fn reactions_wait_for_their_message_and_the_newest_wins() {
         let (mut worker, events, _inbox, _wa) = worker();
         let other = "12025550999@s.whatsapp.net";
-        react_to(&mut worker, "photo", PEER, "👍", 2_000);
+        react_to(&mut worker, "photo", PEER, "ðŸ‘", 2_000);
         react_to(&mut worker, "photo", PEER, "", 3_000);
-        react_to(&mut worker, "photo", PEER, "❤️", 1_000);
-        react_to(&mut worker, "photo", ME, "😂", 2_000);
-        react_to(&mut worker, "photo", other, "🔥", 2_000);
-        react_to(&mut worker, "photo", other, "🎉", 4_000);
+        react_to(&mut worker, "photo", PEER, "â¤ï¸", 1_000);
+        react_to(&mut worker, "photo", ME, "ðŸ˜‚", 2_000);
+        react_to(&mut worker, "photo", other, "ðŸ”¥", 2_000);
+        react_to(&mut worker, "photo", other, "ðŸŽ‰", 4_000);
         while events.try_recv().is_ok() {}
         worker.store_message(incoming("photo", 1), None, None);
         let mut got = reactions(&worker, "photo");
         got.sort();
         let mut want = vec![
-            (ME.to_owned(), "😂".to_owned()),
-            (other.into(), "🎉".into()),
+            (ME.to_owned(), "ðŸ˜‚".to_owned()),
+            (other.into(), "ðŸŽ‰".into()),
         ];
         want.sort();
         assert_eq!(got, want, "the removal was newer than both of the peer's");
@@ -30598,13 +30608,13 @@ mod receipt_tests {
         });
         assert!(shown, "the filed message carries its reactions");
         // After the message, a reaction applies at once, and so does removal.
-        react_to(&mut worker, "photo", PEER, "🙏", 5_000);
+        react_to(&mut worker, "photo", PEER, "ðŸ™", 5_000);
         react_to(&mut worker, "photo", ME, "", 5_000);
         let mut got = reactions(&worker, "photo");
         got.sort();
         let mut want = vec![
-            (PEER.to_owned(), "🙏".to_owned()),
-            (other.into(), "🎉".into()),
+            (PEER.to_owned(), "ðŸ™".to_owned()),
+            (other.into(), "ðŸŽ‰".into()),
         ];
         want.sort();
         assert_eq!(got, want);
@@ -30624,7 +30634,7 @@ mod receipt_tests {
                     proto.id = Some("m".into());
                     proto
                 });
-                proto.text = Some("👍".into());
+                proto.text = Some("ðŸ‘".into());
                 proto.sender_timestamp_ms = Some(1_000);
                 proto
             });
@@ -30642,7 +30652,7 @@ mod receipt_tests {
         worker.ingest(&Arc::new(raw), &info);
         worker.learn_lid("167650256810092", "4917663430455");
         worker.store_message(incoming("m", 1), None, None);
-        assert_eq!(reactions(&worker, "m"), [(PEER.into(), "👍".into())]);
+        assert_eq!(reactions(&worker, "m"), [(PEER.into(), "ðŸ‘".into())]);
     }
 
     #[test]
@@ -30650,7 +30660,7 @@ mod receipt_tests {
         let secret = [0x42u8; 32];
         let reactor = "12025550999@s.whatsapp.net";
         let (payload, iv) = whatsapp_rust::wacore::reaction::encrypt_reaction_with_secret(
-            "🏆",
+            "ðŸ†",
             1_700_000_000_123,
             &secret,
             "photo",
@@ -30698,7 +30708,10 @@ mod receipt_tests {
             proto
         };
         worker.store_message(incoming("photo", 10), Some(parent.encode_to_vec()), None);
-        assert_eq!(reactions(&worker, "photo"), [(reactor.into(), "🏆".into())]);
+        assert_eq!(
+            reactions(&worker, "photo"),
+            [(reactor.into(), "ðŸ†".into())]
+        );
     }
 
     /// A contact's broadcast list; the contact is `PEER`, known by `PEER_LID`.

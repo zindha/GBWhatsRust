@@ -1030,6 +1030,24 @@ fn community_actions(
             app.actions
                 .push(Action::ShowDialog(Dialog::LinkSubgroup(entry.id.clone())));
         }
+        let members = theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::UserPlus),
+            &crate::i18n::gettext(app.locale, "Add member"),
+            false,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new(("community-add-member", entry.id.as_str())),
+                members.rect,
+            );
+        });
+        if members.clicked() {
+            app.actions.push(Action::ShowDialog(Dialog::AddGroupMembers(
+                entry.id.clone(),
+            )));
+        }
         let open = theme::soft_button(
             ui,
             palette,

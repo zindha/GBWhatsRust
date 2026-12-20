@@ -6534,7 +6534,8 @@ impl App {
         self.group_description_edit = None;
         self.emoji_start = None;
         self.mention_start = None;
-        if self.info.as_ref().is_none_or(|info| info.chat != chat) {
+        let changed = self.info.as_ref().is_none_or(|info| info.chat != chat);
+        if changed {
             // The listing asked for the chat shown before is not this
             // chat's: its answer is refused and nothing stays due, even
             // when this chat cannot be asked for yet.
@@ -6542,13 +6543,24 @@ impl App {
             self.info_members = None;
             self.info_invite = None;
             self.info = Some(InfoPanel {
-                chat,
+                chat: chat.clone(),
                 view: InfoView::Overview,
             });
             self.request_info_media();
         } else if let Some(info) = self.info.as_mut() {
             info.view = InfoView::Overview;
             self.request_info_media_if_unloaded();
+        }
+        // Auto-load channel admin details for owned/administered channels.
+        let is_admin_channel = self
+            .chat(&chat)
+            .is_some_and(|c| c.is_channel() && c.can_send());
+        if is_admin_channel
+            && !self.gb.channel_admin_loading.contains(&chat)
+            && !self.gb.channel_admin_info.contains_key(&chat)
+        {
+            self.gb.channel_admin_loading.insert(chat.clone());
+            self.backend.send(Command::FetchChannelAdminInfo(chat));
         }
     }
 
